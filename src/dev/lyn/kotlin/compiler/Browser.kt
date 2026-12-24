@@ -160,7 +160,7 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
 
         override fun guard(cond: IrExpression, yes: Boolean, env: Env): IrExpression? {
             val c = env.captures ?: return null
-            return (if (yes) c.mayTrue(cond) else c.mayFalse(cond)).make?.invoke()
+            return (if (yes) c.mayTrue(cond, env.names) else c.mayFalse(cond, env.names)).make?.invoke()
         }
 
         /** The name of state that a handler's variable stands for. */
@@ -351,6 +351,8 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
         private lateinit var lyn: IrVariable
         private val later = HashMap<IrFunctionSymbol, Pair<Region, IrSimpleFunction>>()
         private var wholeFrom: IrStatement? = null
+        /** What the server worked out ahead, by the expression that it was. */
+        private val temps = IdentityHashMap<IrExpression, IrVariable>()
         private var wholeSlot = 0
 
         private fun env(r: Region?, target: IrFunctionSymbol? = null) = Env(Frame(target, false), HashMap(), r, false, emptyList(), this)
@@ -520,13 +522,10 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
             attempt(from) {
                 val e = env(r, fn.symbol)
                 val sb = StringBuilder()
-                for (s in rest) {
+                emit.sequence(rest, e) { s, g, _ ->
                     if (s is IrVariable && s.symbol in facts.signals) throw Unsupported(s, "State goes before the first `return`")
-                    if (s is IrSimpleFunction) { later[s.symbol] = r to s; continue }
-                    sb.append(emit.statement(s, e))
-                    // What comes behind only runs when nothing returned before
-                    val w = strip(s as? IrExpression) as? IrWhen
-                    if (w != null && s.returns()) for (br in w.branches) if (br.result.returns()) e.guards = e.guards + guard(br.condition, false, e)
+                    if (s is IrSimpleFunction) later[s.symbol] = r to s
+                    else sb.append(emit.statement(s, g))
                 }
                 blocks.add("\"$wholeSlot\": (s, p) => {${if (e.frame.temps.isEmpty()) "" else " let ${e.frame.temps.joinToString(", ")};"}$sb }")
             }
@@ -714,7 +713,6 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
 
         private inner class Region : Captures {
             private val out = ArrayList<IrStatement>()
-            private val temps = IdentityHashMap<IrExpression, IrVariable>()
             private val aliases = HashMap<IrValueSymbol, IrVariable>()
             private val have = HashSet<String>()
 
@@ -766,13 +764,32 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
                 aliases[v.symbol] = temp(v.initializer!!, guards)
             }
 
-            private fun known(e: IrExpression): Guard? {
+            /** The condition as the server can ask it here; null when it takes state, or something of a loop. */
+            private fun known(e: IrExpression, names: Map<IrValueSymbol, String>): IrExpression? {
                 val x = strip(e)!!
-                (temps[e] ?: temps[x])?.let { t -> return Guard { b.irImplicitCast(b.irGet(t), context.irBuiltIns.booleanType).let { c -> if (Types.nullable(t.type)) b.irEquals(b.irGet(t), b.irTrue()) else c } } }
-                if (x is IrConst) return Guard { x.deepCopyWithSymbols(fn) }
-                if (x is IrGetValue && !holds(x) && x.symbol in keys) return Guard { aliases[x.symbol]?.let { b.irEquals(b.irGet(it), b.irTrue()) } ?: b.irGet(x.symbol.owner.type, x.symbol) }
+                (temps[e] ?: temps[x])?.let { t -> return if (Types.nullable(t.type) && Types.kind(t.type) == 'B' && !Types.nullable(e.type)) b.irEquals(b.irGet(t), b.irTrue()) else b.irGet(t) }
+                if (x is IrConst) return x.deepCopyWithSymbols(fn)
+                if (e is IrTypeOperatorCall && e.operator == IrTypeOperator.IMPLICIT_CAST) return known(e.argument, names)?.let { b.irImplicitCast(it, e.type) }
+                if (x is IrGetValue) {
+                    val v = x.symbol.owner
+                    aliases[x.symbol]?.let { return b.irGet(it) }
+                    if (x.symbol in names || x.symbol in facts.moving) return (v as? IrVariable)?.takeIf { !it.isVar && shadow(it) == null }?.initializer?.let { known(it, names) }
+                    if (x.symbol in facts.signals || (v is IrValueParameter && v.parent != fn) || (v is IrVariable && v.isVar)) return null
+                    return b.irGet(v.type, x.symbol)
+                }
+                if (x is IrCall) {
+                    val f = x.symbol.owner
+                    val n = fq(f)
+                    val getter = f.correspondingPropertySymbol?.owner?.getter === f && f.parentClassOrNull != null
+                    if (!(n.startsWith("kotlin.internal.ir.") || n == "kotlin.Boolean.not" || getter || (f.fileOrNull == null && Table.both.containsKey(Types.kind(x.arguments.firstOrNull()?.type ?: return null) + "." + Emit.plain(f))))) return null
+                    if (x.arguments.any { it is IrFunctionExpression }) return null
+                    val args = x.arguments.map { a -> if (a == null) null else known(a, names) ?: return null }
+                    return b.irCall(x.symbol, x.type).apply { origin = x.origin; for (i in x.typeArguments.indices) typeArguments[i] = x.typeArguments[i]; for ((i, a) in args.withIndex()) arguments[i] = a }
+                }
                 return null
             }
+
+            private fun not(e: IrExpression) = b.irIfThenElse(context.irBuiltIns.booleanType, e, b.irFalse(), b.irTrue())
 
             private fun combine(x: Guard, y: Guard, and: Boolean): Guard {
                 if (and) {
@@ -784,21 +801,35 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
                 return Guard { either(x.make.invoke(), y.make.invoke()) }
             }
 
-            override fun mayTrue(e: IrExpression): Guard {
-                known(e)?.let { return it }
-                val x = strip(e)!!
-                if (x is IrWhen && x.origin == IrStatementOrigin.ANDAND) return combine(mayTrue(x.branches[0].condition), mayTrue(x.branches[0].result), true)
-                if (x is IrWhen && x.origin == IrStatementOrigin.OROR) return combine(mayTrue(x.branches[0].condition), mayTrue(x.branches[1].result), false)
-                if (x is IrCall && fq(x.symbol.owner) == "kotlin.Boolean.not") return mayFalse(x.arguments[0]!!)
-                return Guard(null)
-            }
+            override fun mayTrue(e: IrExpression, names: Map<IrValueSymbol, String>) = may(e, true, names)
+            override fun mayFalse(e: IrExpression, names: Map<IrValueSymbol, String>) = may(e, false, names)
 
-            override fun mayFalse(e: IrExpression): Guard {
-                known(e)?.let { g -> return Guard { b.irIfThenElse(context.irBuiltIns.booleanType, g.make!!.invoke(), b.irFalse(), b.irTrue()) } }
+            /** Whether e can be yes (or no) for some state, as far as the server can tell. */
+            private fun may(e: IrExpression, yes: Boolean, names: Map<IrValueSymbol, String>): Guard {
+                if (known(e, names) != null) return Guard { known(e, names)!!.let { if (yes) it else not(it) } }
                 val x = strip(e)!!
-                if (x is IrWhen && x.origin == IrStatementOrigin.ANDAND) return combine(mayFalse(x.branches[0].condition), mayFalse(x.branches[0].result), false)
-                if (x is IrWhen && x.origin == IrStatementOrigin.OROR) return combine(mayFalse(x.branches[0].condition), mayFalse(x.branches[1].result), true)
-                if (x is IrCall && fq(x.symbol.owner) == "kotlin.Boolean.not") return mayTrue(x.arguments[0]!!)
+                if (x is IrWhen && x.origin == IrStatementOrigin.ANDAND) return combine(may(x.branches[0].condition, yes, names), may(x.branches[0].result, yes, names), yes)
+                if (x is IrWhen && x.origin == IrStatementOrigin.OROR) return combine(may(x.branches[0].condition, yes, names), may(x.branches[1].result, yes, names), !yes)
+                if (x is IrWhen) {
+                    var all: Guard? = null
+                    var before = Guard(null)
+                    for (br in x.branches) {
+                        val here = combine(before, combine(may(br.condition, true, names), may(br.result, yes, names), true), true)
+                        all = if (all == null) here else combine(all, here, false)
+                        before = combine(before, may(br.condition, false, names), true)
+                    }
+                    return all ?: Guard(null)
+                }
+                if (x is IrGetValue && (x.symbol in names || x.symbol in facts.moving)) {
+                    val v = x.symbol.owner as? IrVariable
+                    if (v != null && !v.isVar && shadow(v) == null) v.initializer?.let { return may(it, yes, names) }
+                }
+                if (x is IrCall && fq(x.symbol.owner) == "kotlin.Boolean.not") return may(x.arguments[0]!!, !yes, names)
+                // x == true and the like
+                if (x is IrCall && fq(x.symbol.owner) == "kotlin.internal.ir.EQEQ") for (i in 0..1) {
+                    val c = strip(x.arguments[i]) as? IrConst
+                    if (c != null && c.value is Boolean && Types.kind(x.arguments[1 - i]!!.type) == 'B') return may(x.arguments[1 - i]!!, if (c.value == true) yes else !yes, names)
+                }
                 return Guard(null)
             }
 

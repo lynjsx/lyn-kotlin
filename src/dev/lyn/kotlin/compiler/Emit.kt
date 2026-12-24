@@ -76,8 +76,8 @@ interface Captures {
     fun take(e: IrExpression, guards: List<IrExpression?>, name: String?): String?
     /** A name inside an expression for a value of the server. */
     fun alias(v: IrVariable, guards: List<IrExpression?>)
-    fun mayTrue(e: IrExpression): Guard
-    fun mayFalse(e: IrExpression): Guard
+    fun mayTrue(e: IrExpression, names: Map<IrValueSymbol, String>): Guard
+    fun mayFalse(e: IrExpression, names: Map<IrValueSymbol, String>): Guard
 }
 
 /** What the server knows of a condition: nothing (it may be so), or an expression. */
@@ -399,7 +399,7 @@ class Emit(private val script: Script) {
             return "{${temps(f)} return $v; }"
         }
         val sb = StringBuilder()
-        for (s in all) sb.append(statement(s, env))
+        sequence(all, env) { s, g, _ -> sb.append(statement(s, g)) }
         return "{${temps(f)}$sb }"
     }
 
@@ -533,7 +533,7 @@ class Emit(private val script: Script) {
                 }
                 val inner = s.statements
                 val sb = StringBuilder()
-                for ((i, x) in inner.withIndex()) sb.append(if (i == inner.size - 1) statement(x, env, sink, into) else statement(x, env))
+                sequence(inner, env) { x, g, i -> sb.append(if (i == inner.size - 1) statement(x, g, sink, into) else statement(x, g)) }
                 return if (s is IrBlock && inner.any { it is IrVariable } && sink == Sink.DROP) " {$sb }" else sb.toString()
             }
             is IrCall -> looping(s, env)?.let { return it }
@@ -542,6 +542,25 @@ class Emit(private val script: Script) {
         val e = s as? IrExpression ?: no(s, "This can't be in the browser part")
         if (Types.kind(e.type) == 'N') return " $m${ex(e, env)};"
         return out(ex(e, env))
+    }
+
+    /** Statements one after the other: behind `if (!admin) return`, the server knows that it may be an admin. */
+    fun sequence(list: List<IrStatement>, env: Env, write: (IrStatement, Env, Int) -> Unit) {
+        var g = env
+        for ((i, s) in list.withIndex()) {
+            write(s, g, i)
+            g = g.with(guards = g.guards + behind(s, g))
+        }
+    }
+
+    private fun behind(s: IrStatement, env: Env): List<IrExpression?> {
+        val w = strip(s as? IrExpression) as? IrWhen ?: return emptyList()
+        if (env.captures == null || w.origin == IrStatementOrigin.ANDAND || w.origin == IrStatementOrigin.OROR) return emptyList()
+        fun leaves(e: IrExpression) = Types.kind(e.type) == 'N' || (e as? IrContainerExpression)?.statements?.lastOrNull().let { it is IrReturn || it is IrThrow || it is IrBreakContinue } || e is IrReturn
+        val out = ArrayList<IrExpression?>()
+        if (w.branches.size == 2 && always(w.branches[1].condition) && leaves(w.branches[1].result) && !leaves(w.branches[0].result)) out.add(env.whole.guard(w.branches[0].condition, true, env))
+        for (b in w.branches) if (!always(b.condition) && leaves(b.result)) out.add(env.whole.guard(b.condition, false, env)) else break
+        return out
     }
 
     private fun effect(e: IrExpression, env: Env): String = if (e is IrGetObjectValue) "" else statement(e, env)
@@ -562,7 +581,7 @@ class Emit(private val script: Script) {
         val sb = StringBuilder()
         val n = script.name(item.name.asString().let { x -> if (x.startsWith("<")) "x" else x })
         env.names[item.symbol] = n
-        for (s in body.statements.drop(1)) sb.append(statement(s, env))
+        sequence(body.statements.drop(1), env) { s, g, _ -> sb.append(statement(s, g)) }
         return "${label(loop)}for (const $n of ${if (source.type.let(Types::kind) == 'S') "$list.split(\"\")" else list}) {$sb }"
     }
 
@@ -579,7 +598,8 @@ class Emit(private val script: Script) {
         env.names[fn.parameters.last().symbol] = n
         val label = script.name("L")
         env.frame.loops[fn.symbol] = label
-        val body = (fn.body as IrBlockBody).statements.joinToString("") { statement(it, env) }
+        val body = StringBuilder()
+        sequence((fn.body as IrBlockBody).statements, env) { s, g, _ -> body.append(statement(s, g)) }
         return " $label: for (const $n of $list) {$body }"
     }
 
