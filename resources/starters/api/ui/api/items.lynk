@@ -1,0 +1,29 @@
+import dev.lyn.http.LynRequest
+import dev.lyn.http.LynResponse
+
+data class Item(val id: Int, val title: String, val status: String)
+
+@Route("/api/health")
+@Public
+fun health() = mapOf("ok" to true, "service" to "lyn-kotlin-api")
+
+@Route("/api/items")
+@Public
+fun listItems() = mapOf("items" to Db.query("SELECT * FROM items ORDER BY id DESC").map { Item(it.int("id"), it.text("title"), it.text("status")) })
+
+// Everybody may add and delete here. With @Auth instead of @Public, only who is signed in
+@Route("/api/items", methods = ["POST"])
+@Public
+@RateLimit(60)
+fun createItem(req: LynRequest): LynResponse {
+    val data = validate(req.jsonMap(), mapOf("title" to "required|string|min:2|max:200", "status" to "in:open,done"))
+    val id = Db.insert("items", "title" to data["title"], "status" to (data["status"] ?: "open"))
+    return LynResponse.json(mapOf("ok" to true, "id" to id), 201)
+}
+
+@Route("/api/items/{id}", methods = ["DELETE"])
+@Public
+fun deleteItem(id: Int): Map<String, Any> {
+    val deleted = Db.delete("items", id)
+    return mapOf("ok" to (deleted > 0), "deleted" to deleted)
+}

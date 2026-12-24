@@ -748,7 +748,7 @@ class Emit(private val script: Script) {
         val lib = f.fileOrNull == null || f.isFakeOverride
         if (n == "compareTo" && k == 'O') return "(${comparator(first!!.type, e)})(${ex(first, env)}, ${ex(a[1]!!, env)})"
         if (lib) {
-            var args: List<String?> = a.mapIndexed { i, x -> if (x == null) null else argument(x, e, i, env) }
+            var args: List<String?> = a.mapIndexed { i, x -> if (x == null || i == 0 && name.startsWith("dev.lyn.kotlin.Browser.")) null else argument(x, e, i, env) }
             if (name in OF && args.size == 1 && args[0] != null && (f.parameters[0] as IrValueParameter).varargElementType == null) args = listOf("[${args[0]}]")
             val t = Table.both["F.$name"] ?: (if (first != null) Table.both["$k.${plain(f)}"] else null) ?: (if (env.handler || own(first, env)) Table.handler["F.$name"] ?: Table.handler["$k.${plain(f)}"] else null)
             scope(e, f, name, args, env)?.let { return it }

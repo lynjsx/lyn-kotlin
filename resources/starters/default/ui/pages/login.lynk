@@ -1,0 +1,55 @@
+@Rpc
+@Public
+@RateLimit(10)
+fun signIn(email: String, password: String) {
+    // Without an account it takes as long: the time does not tell who has one
+    val user = Auth.attempt(email.trim().lowercase(), password) ?: fail(401, "Invalid email or password.")
+    Auth.signIn(user)
+}
+
+@Rpc
+@Public
+@RateLimit(5)
+fun signUp(name: String, email: String, password: String) {
+    val clean = validate(
+        mapOf("name" to name.trim(), "email" to email.trim().lowercase(), "password" to password),
+        mapOf("name" to "required|string|max:80", "email" to "required|email|max:200", "password" to "required|string|min:8|max:200"),
+    )
+    if (Db.first("SELECT id FROM users WHERE email = ?", clean["email"]) != null) fail(422, "There is an account with this email already.")
+    // Everybody starts as a member; Lyn Admin on this computer can make somebody an admin
+    val id = Db.insert("users", "name" to clean["name"], "email" to clean["email"], "password" to Auth.hashPassword(password))
+    Auth.signIn(Db.first("SELECT * FROM users WHERE id = ?", id)!!)
+}
+
+@Page("/login")
+fun Login(): LynNode {
+    var isNew by state(false)
+    var name by state("")
+    var email by state("")
+    var password by state("")
+    var problem by state("")
+    val title = if (isNew) "New account" else "Sign in"
+    val next = Page.query("next", "/dashboard")
+    Page.title("Sign in")
+
+    fun send() {
+        try {
+            if (isNew) signUp(name, email, password) else signIn(email, password)
+            Browser.navigate(next, reload = true)
+        } catch (e: Exception) {
+            problem = fieldErrors(e).values.firstOrNull() ?: e.message ?: "That didn't work."
+        }
+    }
+
+    return (
+        <form class="card" onSubmit={{ send() }}>
+            <h1>{title}</h1>
+            {if (problem != "") <p class="problem" role="alert">{problem}</p> else null}
+            {if (isNew) <input placeholder="Name" aria-label="Name" value={name} onInput={{ e -> name = e.target.value }} /> else null}
+            <input type="email" placeholder="Email" aria-label="Email" value={email} onInput={{ e -> email = e.target.value }} />
+            <input type="password" placeholder="Password" aria-label="Password" value={password} onInput={{ e -> password = e.target.value }} />
+            <button>{if (isNew) "Create account" else "Sign in"}</button>
+            <button type="button" class="link" onClick={{ isNew = !isNew; problem = "" }}>{if (isNew) "I have an account" else "New here?"}</button>
+        </form>
+    )
+}

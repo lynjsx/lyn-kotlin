@@ -1,0 +1,20 @@
+@Rpc
+@Auth
+fun signOut() {
+    Auth.signOut()
+}
+
+@Page("/dashboard")
+@Auth
+fun Dashboard(): LynNode {
+    val user = Auth.user()!!
+    Page.title("Dashboard")
+
+    return (
+        <section>
+            <h1>Dashboard</h1>
+            <p>Hello, {user.text("name")} ({user.text("email")})!</p>
+%LINKS%            <button type="button" onClick={{ signOut(); Browser.navigate("/", reload = true) }}>Sign out</button>
+        </section>
+    )
+}

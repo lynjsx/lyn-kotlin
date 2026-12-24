@@ -4,7 +4,9 @@ import dev.lyn.LynConfig
 import dev.lyn.LynErrors.HttpError
 import dev.lyn.LynErrors.ValidationError
 import dev.lyn.LynProject
+import dev.lyn.auth.LynAuth
 import dev.lyn.http.LynRequest
+import dev.lyn.http.LynResponse
 import dev.lyn.json.LynJson
 import dev.lyn.runtime.ComponentContext
 import dev.lyn.runtime.LiveHub
@@ -59,7 +61,35 @@ annotation class Public
 
 /** Only for those who are signed in and, with a name in it, have that ability. */
 @Target(AnnotationTarget.FUNCTION)
-annotation class Auth(val ability: String = "")
+annotation class Auth(val ability: String = "") {
+    /** Who is signed in, and signing in and out: in pages, endpoints and server functions. */
+    companion object {
+        /** The signed-in user, or null. */
+        fun user(): Row? {
+            val u = LynAuth.user() as? Map<*, *> ?: return null
+            return u.entries.associate { it.key.toString() to it.value }
+        }
+        /** The user's id, or 0 for a guest. */
+        fun id(): Int = user()?.int(LynAuth.idColumn()) ?: 0
+        fun can(ability: String): Boolean = LynAuth.can(ability)
+        /** The account with this email and password, or null. It takes as long for an address that has no account. */
+        fun attempt(email: String, password: String): Row? = LynAuth.attempt(email.trim(), password)
+        /** Signs somebody in: the answer sets a session cookie, signed with APP_KEY. */
+        fun signIn(user: Row) {
+            cookie(LynAuth.startSession(LynResponse.text("", 200), user, P.request()))
+            LynAuth.login(LynAuth.stripPassword(user))
+        }
+        /** Signs out: the cookie is cleared, and the session it named is worth nothing from now on. */
+        fun signOut() { cookie(LynAuth.endSession(LynResponse.text("", 200), P.request())) }
+        fun hashPassword(password: String): String = LynAuth.hashPassword(password)
+        fun verifyPassword(password: String, hash: String): Boolean = LynAuth.verifyPassword(password, hash)
+        /** Says who has an ability: `Auth.gate("staff") { it.text("role") == "staff" }`, in app/AppSetup.kt. */
+        fun gate(ability: String, allowed: (Row) -> Boolean) {
+            LynAuth.defineGate(ability) { u -> (u as? Map<*, *>)?.let { m -> allowed(m.entries.associate { it.key.toString() to it.value }) } ?: false }
+        }
+        private fun cookie(res: LynResponse) { res.headers["Set-Cookie"]?.let { P.header("Set-Cookie", it) } }
+    }
+}
 
 /** At most {@code max} requests of one address in {@code per} seconds. */
 @Target(AnnotationTarget.FUNCTION)
@@ -141,7 +171,8 @@ class LynElement internal constructor() {
 object Browser {
     fun confirm(question: String): Boolean = browser()
     fun alert(text: String) { browser() }
-    fun navigate(path: String) { browser() }
+    /** Shows another page of this site; with reload the browser loads it anew, layout and all, as after signing in. */
+    fun navigate(path: String, reload: Boolean = false) { browser() }
     fun reload() { browser() }
     fun log(value: Any?) { browser() }
     fun focus(id: String) { browser() }

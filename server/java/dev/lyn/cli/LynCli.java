@@ -32,18 +32,9 @@ public final class LynCli {
     }
 
     public static int run(String[] args, PrintStream out, PrintStream err) {
-        if (args == null || args.length == 0) {
-            printHelp(out);
-            return 0;
-        }
         String cmd = args[0];
         String[] rest = Arrays.copyOfRange(args, 1, args.length);
         try {
-            if ("help".equals(cmd) || "-h".equals(cmd) || "--help".equals(cmd)) { printHelp(out); return 0; }
-            if ("version".equals(cmd) || "-v".equals(cmd) || "--version".equals(cmd)) {
-                out.println("lyn-kotlin " + LynConfig.VERSION + " (Java " + System.getProperty("java.version") + ")");
-                return 0;
-            }
             if ("serve".equals(cmd) || "dev".equals(cmd)) return cmdServe(rest, out, err);
             if ("check".equals(cmd)) return cmdCheck(rest, out, err);
             if ("list".equals(cmd) || "routes".equals(cmd)) return cmdList(rest, out, err);
@@ -61,7 +52,6 @@ public final class LynCli {
             if ("ui:install".equals(cmd)) return cmdUiInstall(rest, out, err);
             
             err.println("Unknown command: " + cmd);
-            printHelp(err);
             return 1;
         } catch (Throwable ex) {
             err.println("Error: " + reason(ex));
@@ -162,7 +152,8 @@ public final class LynCli {
             cfg.dev = false;
             cfg.studio = false; // Studio is a development tool: never served by --prod
             if (!dev.lyn.auth.LynAuth.hasSecret()) {
-                err.println("WARNING: neither APP_KEY nor LYN_APP_SECRET is set: signing or reading sessions will fail in production.");
+                err.println("Production needs an APP_KEY (at least 32 random bytes, in the environment or .env): it signs the sessions.");
+                return 1;
             }
         }
         if (serviceOnly) cfg.serviceOnly = true;
@@ -542,7 +533,7 @@ public final class LynCli {
         }
         loadWorker(dir, err);
         if (queueDir != null) LynQueue.useDirectory(Paths.get(queueDir));
-        else if (LynQueue.manager().storageDir() == null) LynQueue.useDirectory(Paths.get(".lyn-queue"));
+        else if (LynQueue.manager().storageDir() == null) LynQueue.useDirectory(dir.toAbsolutePath().normalize().resolve(".lyn-queue"));
         Path where = LynQueue.manager().storageDir();
         out.println("Working jobs in " + where + " (handlers: " + String.join(", ", LynQueue.manager().handlerNames()) + ")");
         int processed = LynQueue.workOnce();
@@ -731,38 +722,5 @@ public final class LynCli {
         Path p = UiKit.install(pos.get(0), project.config().componentsDir(), flags.containsKey("force"), project);
         out.println("Installed UI component: " + p);
         return 0;
-    }
-
-    private static void printHelp(PrintStream out) {
-        out.println(String.join("\n",
-            "lyn-kotlin (lynj) " + LynConfig.VERSION + " — Zero-dependency full-stack JSX-in-Java 8+ framework",
-            "",
-            "Usage:",
-            "  lynk new <name> [--ext=ljava]         Scaffold a new project (--ext: its source files' extension)",
-            "  lynk serve [dir] [--port 8080] [--host 127.0.0.1] [--prod] [--service] [--no-worker] [--split=svc=url,...]",
-            "  lynk check [dir] [--format text|json|github]",
-            "  lynk list [dir] [--json]              List pages, endpoints & server RPCs",
-            "  lynk compile <file.lynk> [--js]       Print compiled Java SSR or JS island code",
-            "  lynk cache [dir]                      Pre-emit compiled Java sources to cacheDir",
-            "  lynk clear [dir]                      Remove compiled cache",
-            "  lynk queue:work [dir] [--dir .lyn-queue] [--once]   Run the app's queued jobs (loads app/AppSetup)",
-            "  lynk schedule:run [dir]               Run the app's due LynSchedule tasks once (loads app/AppSetup)",
-            "  lynk schedule:work [dir]              Keep running the app's tasks every minute",
-            "  lynk make:page users/[id]             Write a starter file (also make:component, make:endpoint,",
-            "                                        make:job, make:middleware, make:migration; --dir app;",
-            "                                        never overwrites)",
-            "  lynk split:plan [dir] [--json]        Show which @Service functions --split moves to their own process",
-            "  lynk migrate [dir]                    Run the classes of database/migrations/ that haven't run",
-            "  lynk migrate:rollback [dir] [--step=1]  Undo the last ones (also migrate:status; --connection=name)",
-            "  lynk ui:list                          List the pre-built UI components",
-            "  lynk ui:add <Component>|--all [dir] [--force]   Copy one into ui/components/",
-            "  lynk ui:add <owner/repo>:<path> [dir] [--branch=main] [--force]   Install one from GitHub, pinned to its commit",
-            "  lynk ui:crud <Model> [dir] [--fields=title:string,price:float] [--virtual] [--auth] [--force]",
-            "                                        Write a page that lists, edits and deletes a table's rows",
-            "  lynk ui:export <file.lynk> [--out=..]  Package a component as a .lyn-ui.json bundle",
-            "  lynk ui:install <bundle.lyn-ui.json> [dir] [--force]",
-            "  lynk lsp                              Start stdio LSP 3.17 language server",
-            "  lynk version                          Show lyn-kotlin & JDK versions"
-        ));
     }
 }

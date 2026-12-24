@@ -1,0 +1,14 @@
+@Page("/settings")
+@Auth
+fun Settings(): LynNode {
+    val user = Auth.user()!!
+    Page.title("Settings")
+
+    return (
+        <section>
+            <h1>Settings</h1>
+            <p>Signed in as <strong>{user.text("email")}</strong>.</p>
+            <p><a href="/projects">Your projects</a></p>
+        </section>
+    )
+}

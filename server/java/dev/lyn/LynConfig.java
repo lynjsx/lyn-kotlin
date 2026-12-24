@@ -10,7 +10,7 @@ import java.nio.file.*;
 import java.util.*;
 
 public final class LynConfig {
-    public static final String VERSION = "0.8.0";
+    public static final String VERSION = "0.1.0";
 
     public Path root;
     /** The first source folder: lyn.json's "sources" (default ui/). */

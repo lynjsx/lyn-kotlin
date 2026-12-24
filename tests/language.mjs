@@ -206,6 +206,38 @@ same((await rpc(s, 'save', [{ name: 'Ada' }])).json?.error, "'order.amount' is m
 same((await rpc(s, 'save', [{ name: 'Ada', amount: 'x' }])).status, 400, 'a number that is none is refused');
 await s.stop();
 
+// ----- what only a browser can do
+{
+  const s = await serve(app('browser', {
+    'ui/pages/index.lynk': `@Page("/")
+fun P(): LynNode {
+    var said by state("")
+    return (
+        <main>
+            <button id="save" onClick={{ Browser.save("k", "v" + said.length); said = Browser.load("k") ?: "none" }}>a</button>
+            <button id="forget" onClick={{ Browser.forget("k"); said = Browser.load("k") ?: "none" }}>b</button>
+            <button id="ask" onClick={{ if (Browser.confirm("Sure?")) said = "sure" else said = "not sure" }}>c</button>
+            <button id="focus" onClick={{ Browser.focus("field") }}>d</button>
+            <button id="later" onClick={{ Browser.after(20) { said = "later" } }}>e</button>
+            <button id="go" onClick={{ Browser.navigate("/two") }}>f</button>
+            <button id="away" onClick={{ Browser.navigate("https://example.com/") }}>g</button>
+            <input id="field" /><b>{said}</b>
+        </main>
+    )
+}`, 'ui/pages/two.lynk': 'fun Two(): LynNode = <main><h1>Two</h1></main>' }));
+  const p = await open(s, '/');
+  await p.click('#save'); same(p.text('b'), 'v0', 'Browser.save and load');
+  await p.click('#forget'); same(p.text('b'), 'none', 'Browser.forget');
+  p.window.confirm = q => q === 'Sure?';
+  await p.click('#ask'); same(p.text('b'), 'sure', 'Browser.confirm');
+  await p.click('#focus'); await p.idle(); same(p.document.activeElement.id, 'field', 'Browser.focus');
+  await p.click('#later'); await p.until(() => p.text('b') === 'later', 'Browser.after');
+  await p.click('#away'); check(p.errors.length === 1 && /stays on this site/.test(p.errors.pop()) && p.find('b'), 'Browser.navigate goes to no other site');
+  await p.click('#go'); await p.until(() => p.find('h1')?.textContent === 'Two', 'Browser.navigate');
+  same(p.errors, [], 'and no errors');
+  p.close(); await s.stop();
+}
+
 // ----- mistakes: where they are, and in words that help
 const bad = {
   'state in the page': ['fun P(): LynNode {\n  var n by state(0)\n  n = 5\n  return (<p>{n}</p>)\n}', '3:3', /State changes in handlers only.*`n`/],
@@ -217,6 +249,7 @@ const bad = {
   'a function of the server in a handler': ['fun price() = 5\nfun P(): LynNode {\n  var n by state(0)\n  return (<p onClick={{ n = price() }}>{n}</p>)\n}', '4:29', /price\(\) is a function of the server.*@Rpc.*@Shared/],
   'a library function that the browser lacks': ['fun P(): LynNode {\n  var n by state("a")\n  return (<p>{n.hashCode()}</p>)\n}', '3:17', /hashCode/],
   'a class of Java in a handler': ['fun P(): LynNode {\n  var n by state("a")\n  return (<p onClick={{ n = java.io.File("x").name }}>{n}</p>)\n}', '3:37', /server|File/],
+  'the browser while drawing': ['fun P(): LynNode {\n  var n by state("")\n  return (<p>{n + Browser.load("k")}</p>)\n}', '3:19', /handler/],
   'an rpc in markup that follows state': ['@Rpc @Public fun now(x: Int) = "1"\nfun P(): LynNode {\n  var n by state(0)\n  return (<p>{now(n)}</p>)\n}', '4:15', /now\(\) asks the server.*handler/],
   'a sum that follows state': ['fun P(): LynNode {\n  var l by state(listOf(1))\n  var t = 0\n  for (x in l) t += x\n  return (<p onClick={{ l = l + 1 }}>{t}</p>)\n}', '4:16', /`t` is changed while the page is drawn/],
   'a tag that is not closed': ['fun P(): LynNode = (\n  <div>\n    <b>x</div>\n)', '3:9', /<\/div> closes nothing here.*<\/b>/],

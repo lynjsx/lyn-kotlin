@@ -49,7 +49,7 @@ public final class AdminRegistry {
         }
     }
 
-    public static final class AdminMeta {
+    public static final class AdminMeta implements java.io.Serializable {
         public final String group;
         public final String type;
         public final String title;

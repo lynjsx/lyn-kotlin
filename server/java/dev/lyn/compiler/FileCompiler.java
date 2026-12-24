@@ -5,7 +5,9 @@ import dev.lyn.compiler.JsEmitter.CompMeta;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -34,6 +36,16 @@ public final class FileCompiler {
             this.meta = meta;
             this.analysis = analysis;
             this.serverCalls = serverCalls != null ? serverCalls : Collections.<String>emptySet();
+        }
+
+        /** The same for a built app: what runs, without the text it was made from. */
+        public CompiledFile withoutSource(String name) {
+            List<Analyzer.CompDef> comps = new ArrayList<>();
+            for (Analyzer.CompDef c : analysis.components()) comps.add(c.withoutBody());
+            List<Analyzer.FnDef> fns = new ArrayList<>();
+            for (Analyzer.FnDef f : analysis.functions()) fns.add(f.withoutBody());
+            return new CompiledFile(name, fqcn, hash, "", jsComponents, meta,
+                new Analysis(name, "", "", new ArrayList<JsxAst.JsxNode>(), new ArrayList<String>(analysis.imports()), new ArrayList<String>(), comps, fns), new java.util.TreeSet<>(serverCalls));
         }
 
         public String file() { return file; }

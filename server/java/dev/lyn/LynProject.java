@@ -318,13 +318,39 @@ public final class LynProject {
         this.config = config;
     }
 
-    /** What `lynk build` compiled, by source path; null while developing. */
-    private Map<Path, CompiledFile> prebuilt;
+    /** What `lynk build` compiled: an app without the compiler has its classes on the class path, and this says what is in them. */
+    public static final class Built implements java.io.Serializable {
+        private static final long serialVersionUID = 1;
+        /** Compiled files by their path in the project, with / between its parts. */
+        public final TreeMap<String, CompiledFile> files = new TreeMap<>();
+        public String bootstrap;
+        public final ArrayList<String> migrations = new ArrayList<>();
+    }
 
-    /** An app without the compiler: its classes are on the class path, and this says what is in them. */
-    public LynProject prebuilt(Map<Path, CompiledFile> files) {
-        this.prebuilt = files;
-        return this;
+    private static volatile Built builtApp;
+
+    /** From now on every project of this process is this one, wherever its folder is. */
+    public static void useBuilt(Built app) { builtApp = app; }
+    public static boolean isBuilt() { return builtApp != null; }
+
+    private final Built prebuilt = builtApp;
+
+    private Map<Path, CompiledFile> prebuiltFiles() {
+        Map<Path, CompiledFile> out = new TreeMap<>();
+        for (Map.Entry<String, CompiledFile> e : prebuilt.files.entrySet()) out.put(config.root.resolve(e.getKey()).toAbsolutePath().normalize(), e.getValue());
+        return out;
+    }
+
+    /** This project as `lynk build` writes it down: without sources and without the folders of this computer. */
+    public synchronized Built toBuilt() {
+        Built b = new Built();
+        for (dev.lyn.db.LynDb.Migration m : migrations().values()) b.migrations.add(m.getClass().getName());
+        b.bootstrap = bootstrapClass();
+        for (Map.Entry<Path, CompiledFile> e : compiledFiles.entrySet()) {
+            String rel = config.root.relativize(e.getKey()).toString().replace('\\', '/');
+            b.files.put(rel, e.getValue().withoutSource(rel));
+        }
+        return b;
     }
 
     /** Where the last build put its classes. */
@@ -376,6 +402,16 @@ public final class LynProject {
         else reloadIfChanged();
         Map<String, dev.lyn.db.LynDb.Migration> out = new TreeMap<>();
         if (currentLoader == null) return out;
+        if (prebuilt != null) {
+            for (String name : prebuilt.migrations) {
+                try {
+                    out.put(name.substring(name.lastIndexOf('.') + 1), (dev.lyn.db.LynDb.Migration) Class.forName(name, true, currentLoader).getDeclaredConstructor().newInstance());
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException("Migration " + name + " can't be created: " + e, e);
+                }
+            }
+            return out;
+        }
         for (Path p : helperFiles()) {
             try {
                 String name = classNameOf(p);
@@ -523,6 +559,7 @@ public final class LynProject {
 
     /** The class lyn.json's "bootstrap" names, given as a file or as a class name; null when it names none. */
     public String bootstrapClass() {
+        if (prebuilt != null) return prebuilt.bootstrap;
         Path file = bootstrapFile();
         if (file == null) return config.bootstrap == null || config.bootstrap.trim().isEmpty() ? null : config.bootstrap.trim();
         if (!Files.isRegularFile(file)) {
@@ -717,10 +754,10 @@ public final class LynProject {
     }
 
     private void build() {
-        String codeHash = hmrCodeFingerprint();
-        List<Path> paths = discoverFiles();
+        String codeHash = prebuilt == null ? hmrCodeFingerprint() : "built";
+        List<Path> paths = prebuilt == null ? discoverFiles() : new ArrayList<>(prebuiltFiles().keySet());
 
-        if (paths.isEmpty() && helperFiles().isEmpty()) {
+        if (prebuilt == null && paths.isEmpty() && helperFiles().isEmpty()) {
             for (String fqcn : sourceMapped) LynSourceMap.unregister(fqcn);
             sourceMapped.clear();
             compiledFiles.clear();
@@ -756,7 +793,7 @@ public final class LynProject {
             checkOneFileEach(paths);
 
             Map<Path, String> sources = new LinkedHashMap<>();
-            for (Path p : paths) {
+            for (Path p : prebuilt == null ? paths : new ArrayList<Path>()) {
                 try {
                     sources.put(p, p.equals(planned) ? plannedSource : Java8.readString(p));
                 } catch (IOException e) {
@@ -764,7 +801,7 @@ public final class LynProject {
                 }
             }
             HostCompiler compiler = prebuilt == null ? HostCompiler.get() : null;
-            Map<Path, CompiledFile> compiled = compiler != null ? compiler.compile(config, sources, helperFiles(), workDir, classes) : prebuilt;
+            Map<Path, CompiledFile> compiled = compiler != null ? compiler.compile(config, sources, helperFiles(), workDir, classes) : prebuiltFiles();
             newCompiledFiles.putAll(compiled);
             for (CompiledFile cf : compiled.values()) hashes.add(cf.hash());
 
@@ -1024,7 +1061,7 @@ public final class LynProject {
     private void buildFileRoutes(List<Path> paths, Map<Path, CompiledFile> compiled,
                                  List<PageRoute> outRoutes, PageRoute[] outNotFound) {
         Path pagesDir = config.pagesDir();
-        if (pagesDir == null || !Files.isDirectory(pagesDir)) return;
+        if (pagesDir == null || (prebuilt == null && !Files.isDirectory(pagesDir))) return;
 
         Set<String> explicitFiles = new HashSet<>();
         for (PageRoute pr : outRoutes) if (pr.explicit()) explicitFiles.add(pr.file());
@@ -1105,6 +1142,13 @@ public final class LynProject {
             }
         }
         return null;
+    }
+
+    /** The methods that endpoints at this address take, whatever this request's is. */
+    public Set<String> methodsAt(String path) {
+        Set<String> out = new TreeSet<>();
+        for (EndpointRoute ep : endpoints) if (ep.regex().matcher(path).matches()) out.addAll(ep.methods());
+        return out;
     }
 
     public Match<EndpointRoute> matchEndpoint(String method, String path) {

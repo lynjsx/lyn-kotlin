@@ -1,0 +1,20 @@
+/** A server function: the button below calls it as if it were here. */
+@Rpc
+@Public
+fun greet(name: String): String = "Hello from the server, ${name.trim().take(40)}!"
+
+@Shared
+fun mayGreet(name: String): Boolean = name.trim().length > 1
+
+fun Greeting(): LynNode {
+    var name by state("")
+    var answer by state("")
+
+    return (
+        <form onSubmit={{ answer = greet(name) }}>
+            <input value={name} placeholder="Your name" aria-label="Your name" onInput={{ e -> name = e.target.value }} />
+            {" "}<button disabled={!mayGreet(name)}>Greet</button>
+            {if (answer != "") <p>{answer}</p> else null}
+        </form>
+    )
+}

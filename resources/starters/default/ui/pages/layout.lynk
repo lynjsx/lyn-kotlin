@@ -1,0 +1,16 @@
+fun Layout(children: LynNode): LynNode {
+    val user = Auth.user()
+    Page.head("<link rel=\"stylesheet\" href=\"/style.css\">")
+
+    return (
+        <div class="site">
+            <nav>
+                <a href="/">Home</a>
+                {if (user != null) <a href="/dashboard">Dashboard</a> else <a href="/login">Sign in</a>}
+                <a href="/_lyn/studio" data-reload>Studio</a>
+                <a href="/_lyn/admin" data-reload>Admin</a>
+            </nav>
+            <main>{children}</main>
+        </div>
+    )
+}

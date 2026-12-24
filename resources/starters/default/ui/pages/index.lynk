@@ -1,0 +1,18 @@
+@Page("/")
+fun Home(): LynNode {
+    var count by state(0)
+    val user = Auth.user()
+    Page.title(%TITLE%)
+
+    return (
+        <section>
+            <h1>Welcome to {%TITLE%}</h1>
+            <p>{if (user != null) "Signed in as ${user.text("email")}" else "Full-stack Kotlin without the bloat."}</p>
+            <p>Edit <code>ui/pages/index.%EXT%</code> and save: the page follows.</p>
+            <p>
+                <button type="button" onClick={{ count++ }}>Clicked {count} times</button>
+            </p>
+            <Greeting />
+        </section>
+    )
+}

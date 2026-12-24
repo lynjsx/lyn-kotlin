@@ -77,8 +77,12 @@ public final class LynApp {
                 .middleware(this::withRouteMiddleware)
             );
         }
+        connectProjectDatabase(); // before the setup too: it may make tables
         runBootstrap();
         connectProjectDatabase();
+        // Jobs of an app are on disk, so that they outlive the server and `lynk queue:work` sees them
+        if (!dev.lyn.queue.LynQueue.manager().handlerNames().isEmpty() && dev.lyn.queue.LynQueue.manager().storageDir() == null
+            && java.nio.file.Files.isRegularFile(config.root.resolve("lyn.json"))) dev.lyn.queue.LynQueue.useDirectory(config.root.resolve(".lyn-queue"));
     }
 
     /**
@@ -734,6 +738,13 @@ public final class LynApp {
             }
         }
 
+        java.util.Set<String> others = project.methodsAt(path);
+        if (!others.isEmpty()) {
+            LynResponse not = LynResponse.json(Java8.linkedMap("ok", false, "error", method + " isn't allowed here"), 405);
+            not.headers.put("Allow", String.join(", ", others));
+            return not;
+        }
+
         if (project.notFoundRoute() != null) {
             Object activeUser = effectiveUser(req);
             PageRoute nf = project.notFoundRoute();
@@ -943,7 +954,7 @@ public final class LynApp {
                 }
             }
             traceContext(req, ctx);
-            return LynResponse.json(Java8.linkedMap("ok", true, "results", results));
+            return withPageHeaders(LynResponse.json(Java8.linkedMap("ok", true, "results", results)));
         }
 
         String fn = String.valueOf(payload.get("fn"));
@@ -960,7 +971,13 @@ public final class LynApp {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
         out.put("result", result);
-        return LynResponse.json(out);
+        return withPageHeaders(LynResponse.json(out));
+    }
+
+    /** What a server function said with Page.header(): the cookie of Auth.signIn() is one. */
+    private static LynResponse withPageHeaders(LynResponse res) {
+        res.headers.putAll(Page.snapshot().headers);
+        return res;
     }
 
     @SuppressWarnings("unchecked")

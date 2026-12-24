@@ -338,7 +338,11 @@ __lyn.extend('kotlin', ({ global, lyn, php, modules }) => {
   };
   const drag = (e, text) => { if (e.dataTransfer) { e.dataTransfer.setData('text/plain', text); e.dataTransfer.effectAllowed = 'move'; } };
   const dragged = (e) => (e.dataTransfer ? e.dataTransfer.getData('text/plain') : '');
-  const go = (path) => { if (lyn.navigate) lyn.navigate(path); else window.location.assign(path); };
+  const go = (path, reload) => {
+    const to = new URL(path, window.location.href);
+    if (to.origin !== window.location.origin) { console.error('[Lyn] Browser.navigate() stays on this site, and doesn\'t go to ' + to.origin); return; }
+    if (lyn.navigate && !reload) lyn.navigate(path); else window.location.assign(to.href);
+  };
   const focus = (id) => { queueMicrotask(() => { const x = document.getElementById(id); if (x) x.focus(); }); };
   const copyText = (t) => { if (navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {}); };
   const kept = (f) => { try { return f(window.localStorage); } catch (_) { return null; } };

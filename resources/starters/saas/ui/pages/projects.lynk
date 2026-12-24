@@ -1,0 +1,54 @@
+data class Project(val id: Int, val name: String, val plan: String)
+
+val plans = listOf("free", "pro", "enterprise")
+
+// Only the server calls this one: the browser can't
+fun fetchProjects(): List<Project> =
+    Db.query("SELECT * FROM projects WHERE user_id = ? ORDER BY id DESC", Auth.id()).map { Project(it.int("id"), it.text("name"), it.text("plan")) }
+
+@Rpc
+@Auth
+fun addProject(name: String, plan: String): List<Project> {
+    val clean = name.trim()
+    if (clean.isEmpty() || clean.length > 80) fail(422, "A project needs a name of up to 80 characters.")
+    Db.insert("projects", "user_id" to Auth.id(), "name" to clean, "plan" to if (plan in plans) plan else "free")
+    return fetchProjects()
+}
+
+@Page("/projects")
+@Auth
+fun Projects(): LynNode {
+    var projects by state(fetchProjects())
+    var name by state("")
+    var plan by state("pro")
+    var problem by state("")
+    Page.title("Projects")
+
+    fun add() {
+        try {
+            projects = addProject(name, plan)
+            name = ""
+            problem = ""
+        } catch (e: Exception) {
+            problem = e.message ?: "That didn't work."
+        }
+    }
+
+    return (
+        <section>
+            <h1>Projects</h1>
+            <form onSubmit={{ add() }}>
+                <input value={name} placeholder="New project" aria-label="New project" onInput={{ e -> name = e.target.value }} />
+                {" "}<select value={plan} aria-label="Plan" onChange={{ e -> plan = e.target.value }}>
+                    {plans.map { <option value={it}>{it}</option> }}
+                </select>
+                {" "}<button>Create</button>
+            </form>
+            {if (problem != "") <p class="problem" role="alert">{problem}</p> else null}
+            <ul class="projects">
+                {projects.map { p -> <li key={p.id}><strong>{p.name}</strong> <span>{p.plan}</span></li> }}
+            </ul>
+            {if (projects.isEmpty()) <p>No projects yet.</p> else null}
+        </section>
+    )
+}

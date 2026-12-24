@@ -119,6 +119,16 @@ public final class Analyzer {
     }
 
     public static final class CompDef implements java.io.Serializable {
+        CompDef withoutBody() {
+            CompDef d = new CompDef(name, params, "", new ArrayList<String>(), line, route, auth, rateLimit, permissions);
+            d.isInteractive = isInteractive;
+            d.usesServer = usesServer;
+            d.usesNav = usesNav;
+            d.usesPagePath = usesPagePath;
+            d.middleware = new ArrayList<>(middleware);
+            return d;
+        }
+
         /** Source line of the body's opening brace: body line k (0-based) is source line bodyLine + k (0: not known). */
         public int bodyLine;
         public final String name;
@@ -161,6 +171,15 @@ public final class Analyzer {
     }
 
     public static final class FnDef implements java.io.Serializable {
+        FnDef withoutBody() {
+            FnDef f = new FnDef(returnType, name, params, "", line, route, auth, rateLimit, permissions, admin, admin == null ? "" : docSummary); // Lyn Admin shows it
+            f.isPrivate = isPrivate;
+            f.calledFromHandlers = calledFromHandlers;
+            f.middleware = new ArrayList<>(middleware);
+            f.service = service;
+            return f;
+        }
+
         /** Source line of the body's opening brace: body line k (0-based) is source line bodyLine + k. */
         public int bodyLine;
         public final String returnType;

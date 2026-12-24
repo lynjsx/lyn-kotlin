@@ -1,0 +1,12 @@
+body { margin: 0; font: 16px/1.6 system-ui, -apple-system, sans-serif; color: #1f2937; background: #fff; }
+.site { max-width: 780px; margin: 0 auto; padding: 24px; }
+nav { display: flex; gap: 16px; padding-bottom: 16px; border-bottom: 1px solid #e5e7eb; margin-bottom: 28px; }
+nav a, .link { color: #2563eb; text-decoration: none; font-weight: 500; }
+button { font: inherit; padding: 6px 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #f9fafb; cursor: pointer; }
+button:disabled { color: #9ca3af; cursor: default; }
+button.link { border: 0; background: none; }
+input, select { font: inherit; padding: 6px 10px; border: 1px solid #d1d5db; border-radius: 6px; }
+.card { display: flex; flex-direction: column; gap: 12px; max-width: 360px; }
+.problem { color: #b91c1c; margin: 0; }
+.projects { list-style: none; padding: 0; display: grid; gap: 8px; }
+.projects li { display: flex; justify-content: space-between; border: 1px solid #e5e7eb; border-radius: 6px; padding: 10px 14px; }
