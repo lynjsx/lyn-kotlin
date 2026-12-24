@@ -61,4 +61,7 @@ The server draws the page, so it can be read before any script runs. The browser
 changes. `state()` makes a value that the page follows, and `total` follows because it is computed from it.
 `orderTickets()` runs on the server; the handler waits for its answer.
 
+While you develop, the browser's tools show your `.lynk` file too and can stop at its lines. `lynk compile --js FILE` prints
+the JavaScript that a file becomes.
+
 Next: [Components](components.md).

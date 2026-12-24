@@ -1246,9 +1246,15 @@ public final class LynProject {
 
     public String runtimeScriptsForCtx(ComponentContext ctx, Boolean spaOverride, Boolean devOverride) {
         List<String> compJs = new ArrayList<>();
+        // Source maps only for a visitor at this computer, while developing: they hold the components' text
+        dev.lyn.http.LynRequest req = Page.snapshot().request;
+        boolean own = config.hmrEnabled() && req != null && dev.lyn.http.LocalVisitor.isLocal(req);
         for (String cname : ctx.usedComponents()) {
             CompEntry c = components.get(cname);
-            if (c != null && c.js() != null && !c.js().isEmpty()) compJs.add(c.js());
+            if (c == null || c.js() == null || c.js().isEmpty()) continue;
+            CompiledFile cf = own ? compiledFiles.get(Paths.get(c.file())) : null;
+            String debug = cf == null ? null : cf.debugJs(cname);
+            compJs.add(debug != null ? debug : c.js());
         }
         boolean dev = devOverride != null ? devOverride : config.hmrEnabled();
         boolean spa = spaOverride != null ? spaOverride : "spa".equals(config.navigation);

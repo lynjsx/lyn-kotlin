@@ -1,0 +1,81 @@
+package roster
+
+import java.time.LocalDate
+
+/** kind: swap or off. mine: it is from the visitor, who can't decide about it. */
+data class Request(val key: String, val kind: String, val id: Int, val who: String, val what: String, val reason: String, val status: String, val reviewer: String, val mine: Boolean)
+
+/** Those who decide see all requests, everybody else their own and swaps that they are asked for. */
+@Rpc
+@Auth
+fun requests(): List<Request> {
+    val me = Auth.user()!!.int("id")
+    val all = isAllowed("requests.review")
+    val swaps = Db.query("""SELECT w.*, a.name AS giver, b.name AS taker, s.day, s.start, s.finish FROM swaps w JOIN users a ON a.id = w.from_id JOIN users b ON b.id = w.to_id
+        JOIN shifts s ON s.id = w.shift_id ORDER BY w.id DESC""")
+        .filter { all || it.int("from_id") == me || it.int("to_id") == me }
+        .map { Request("swap-${it.int("id")}", "swap", it.int("id"), it.text("giver"), "gives ${it.text("day")}, ${it.text("start")}-${it.text("finish")} to ${it.text("taker")}", it.text("reason"), it.text("status"), it.text("reviewer"), it.int("from_id") == me) }
+    val off = Db.query("SELECT t.*, u.name FROM time_off t JOIN users u ON u.id = t.user_id ORDER BY t.id DESC")
+        .filter { all || it.int("user_id") == me }
+        .map { Request("off-${it.int("id")}", "off", it.int("id"), it.text("name"), "${it.text("first")} to ${it.text("last")}", it.text("reason"), it.text("status"), it.text("reviewer"), it.int("user_id") == me) }
+    return swaps + off
+}
+
+fun waiting(): Int = if (isAllowed("requests.review")) requests().count { it.status == "pending" } else 0
+
+fun myShifts(): List<Shift> {
+    val me = Auth.user()!!.int("id")
+    return weekRoster(LocalDate.now().toString()).shifts.filter { it.employee == me && it.day >= LocalDate.now().toString() }
+}
+
+@Rpc
+@Permission("requests.send")
+fun askForSwap(shift: Int, to: Int, reason: String) {
+    val me = Auth.user()!!.int("id")
+    val clean = reason.trim()
+    if (clean == "" || clean.length > 300) fail(422, "Say why, in up to 300 characters.")
+    if (Db.first("SELECT id FROM shifts WHERE id = ? AND employee_id = ?", shift, me) == null) fail(403, "This isn't your shift.")
+    if (to == me || Db.first("SELECT id FROM users WHERE id = ?", to) == null) fail(422, "Choose a colleague.")
+    if (Db.first("SELECT id FROM swaps WHERE shift_id = ? AND status = 'pending'", shift) != null) fail(409, "There is a request for this shift already.")
+    Db.insert("swaps", "shift_id" to shift, "from_id" to me, "to_id" to to, "reason" to clean)
+    liveNotify("requests")
+}
+
+@Rpc
+@Permission("requests.send")
+fun askForTimeOff(first: String, last: String, reason: String) {
+    val clean = reason.trim()
+    if (clean == "" || clean.length > 300) fail(422, "Say why, in up to 300 characters.")
+    val (from, to) = try { LocalDate.parse(first) to LocalDate.parse(last) } catch (e: java.time.DateTimeException) { fail(422, "Choose the first and the last day.") }
+    if (to < from) fail(422, "The last day is before the first.")
+    if (from < LocalDate.now() || to > from.plusDays(60)) fail(422, "Time off begins today or later, and is up to 60 days.")
+    Db.insert("time_off", "user_id" to Auth.user()!!["id"], "first" to from, "last" to to, "reason" to clean)
+    liveNotify("requests")
+}
+
+@Rpc
+@Permission("requests.review")
+fun decide(kind: String, id: Int, approve: Boolean): List<Request> {
+    val me = Auth.user()!!
+    Db.transaction {
+        val table = when (kind) { "swap" -> "swaps"; "off" -> "time_off"; else -> fail(422, "There is no such request.") }
+        val r = Db.first("SELECT * FROM $table WHERE id = ? AND status = 'pending'", id) ?: fail(409, "This was decided already.")
+        if (r.int(if (kind == "swap") "from_id" else "user_id") == me.int("id")) fail(403, "Somebody else decides about your own request.")
+        if (kind == "swap" && approve) {
+            val s = weekShift(r.int("shift_id"))
+            if (s.employee != r.int("from_id")) fail(409, "The shift isn't theirs any more.")
+            val found = check(s.copy(employee = r.int("to_id")))
+            if (found.blocked.isNotEmpty()) fail(409, found.blocked.joinToString(" "))
+            Db.update("shifts", s.id, "employee_id" to r.int("to_id"))
+        }
+        Db.update(table, id, "status" to if (approve) "approved" else "rejected", "reviewer" to me.text("name"))
+    }
+    liveNotify("requests")
+    liveNotify("roster")
+    return requests()
+}
+
+private fun weekShift(id: Int): Shift {
+    val r = Db.first("SELECT * FROM shifts WHERE id = ?", id) ?: fail(404, "This shift is gone.")
+    return Shift(id, r.intOrNull("employee_id"), r.int("department_id"), r.text("day"), r.text("start"), r.text("finish"), r.int("pause"), r.text("status"), r.text("notes"))
+}

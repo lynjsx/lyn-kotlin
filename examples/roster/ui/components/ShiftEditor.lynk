@@ -1,0 +1,83 @@
+import roster.*
+
+/** The window for one shift. What speaks against it is asked for after each change, and again when it is saved. */
+fun ShiftEditor(shift: Shift, roster: Roster, onClose: (String) -> Unit): LynNode {
+    var draft by state(shift)
+    var found by state(Check(emptyList(), emptyList()))
+    var problem by state("")
+
+    fun change(next: Shift) {
+        draft = next
+        problem = ""
+        try {
+            found = previewShift(next)
+        } catch (e: Exception) {
+            problem = e.message ?: ""
+        }
+    }
+
+    fun save() {
+        try {
+            val said = saveShift(draft)
+            onClose(if (said.warnings.isEmpty()) "Saved." else "Saved, but: ${said.warnings.joinToString(" ")}")
+        } catch (e: Exception) {
+            problem = e.message ?: "That wasn't saved."
+        }
+    }
+
+    fun remove() {
+        try {
+            deleteShift(draft.id)
+            onClose("The shift is deleted.")
+        } catch (e: Exception) {
+            problem = e.message ?: "It is still there."
+        }
+    }
+
+    return (
+        <div class="modal-backdrop" style="z-index:50" onClick={{ onClose("") }}>
+            <div class="modal-card" role="dialog" aria-modal="true" aria-label="Shift" onClick={{ e -> e.stopPropagation() }}>
+                <div class="modal-head">
+                    <h2>{if (draft.id == 0) "New shift" else "Edit shift"}</h2>
+                    <button type="button" class="btn btn-sm btn-ghost" aria-label="Close" onClick={{ onClose("") }}>×</button>
+                </div>
+                <form class="stack" onSubmit={{ save() }}>
+                    <div class="form-grid">
+                        <label class="field"><span>Who</span>
+                            <select name="employee" value={draft.employee ?: 0} onChange={{ e -> change(draft.copy(employee = e.target.value.toInt().takeIf { it != 0 })) }}>
+                                <option value="0">Nobody yet: an open shift</option>
+                                {roster.employees.map { <option key={it.id} value={it.id}>{it.name}, {it.title}</option> }}
+                            </select>
+                        </label>
+                        <label class="field"><span>Department</span>
+                            <select name="department" value={draft.department} onChange={{ e -> change(draft.copy(department = e.target.value.toInt())) }}>
+                                {roster.departments.map { <option key={it.id} value={it.id}>{it.name}</option> }}
+                            </select>
+                        </label>
+                        <label class="field"><span>Day</span>
+                            <select name="day" value={draft.day} onChange={{ e -> change(draft.copy(day = e.target.value)) }}>
+                                {roster.days.map { <option key={it.date} value={it.date}>{it.name}, {it.label}</option> }}
+                            </select>
+                        </label>
+                        <label class="field"><span>Break in minutes</span>
+                            <input name="pause" type="number" min="0" max="180" value={draft.pause} onChange={{ e -> change(draft.copy(pause = e.target.value.toIntOrNull() ?: 0)) }} />
+                        </label>
+                        <label class="field"><span>From</span><input name="start" type="time" required value={draft.start} onChange={{ e -> change(draft.copy(start = e.target.value)) }} /></label>
+                        <label class="field"><span>To</span><input name="finish" type="time" required value={draft.finish} onChange={{ e -> change(draft.copy(finish = e.target.value)) }} /></label>
+                    </div>
+                    <label class="field"><span>Notes</span><input name="notes" maxlength="200" value={draft.notes} onInput={{ e -> draft = draft.copy(notes = e.target.value) }} /></label>
+                    <div class="compliance-box">
+                        <div class="small muted">Paid: <strong>{if (draft.start == "" || draft.finish == "") "-" else hours(paid(draft.start, draft.finish, draft.pause))} h</strong></div>
+                        {found.blocked.map { <div key={it} class="alert alert-danger">{it}</div> }}
+                        {found.warnings.map { <div key={it} class="alert alert-warn">{it}</div> }}
+                        {if (problem != "") <div class="alert alert-danger" role="alert">{problem}</div> else null}
+                    </div>
+                    <div class="modal-foot">
+                        {if (draft.id != 0) <button type="button" class="btn btn-danger" onClick={{ remove() }}>Delete</button> else <span></span>}
+                        <button class="btn btn-primary" disabled={found.blocked.isNotEmpty()}>Save</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    )
+}

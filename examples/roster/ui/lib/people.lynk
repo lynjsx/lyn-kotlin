@@ -1,0 +1,49 @@
+package roster
+
+import app.Demo
+
+data class Person(val id: Int, val name: String, val role: String, val title: String)
+/** rate: cents an hour; null for those who may not see pay. */
+data class Profile(val id: Int, val name: String, val email: String, val title: String, val department: Int, val maxHours: Int, val rate: Int?, val planned: Int)
+
+@Shared
+fun initials(name: String): String = name.split(' ').filter { it != "" }.take(2).joinToString("") { it.take(1).uppercase() }
+
+/** 1234 cents as 12.34 */
+@Shared
+fun money(cents: Long): String = "$${cents / 100}.${(cents % 100).toString().padStart(2, '0')}"
+
+fun me(): Person? = Auth.user()?.let { Person(it.int("id"), it.text("name"), it.text("role"), it.text("title")) }
+
+/** The accounts that the sign-in page and the sidebar offer. In production nobody sees them, unless it is a public demo. */
+fun demoPeople(): List<Person> = if (Demo.open) Db.query("SELECT * FROM users ORDER BY id").map { Person(it.int("id"), it.text("name"), it.text("role"), it.text("title")) } else emptyList()
+
+fun profiles(week: String): List<Profile> {
+    val shifts = weekRoster(week).shifts
+    val pay = isAllowed("pay.view")
+    return Db.query("SELECT * FROM users ORDER BY name").map { u ->
+        Profile(u.int("id"), u.text("name"), u.text("email"), u.text("title"), u.int("department_id"), u.int("max_hours"), if (pay) u.int("rate_cents") else null,
+            worked(shifts.filter { it.employee == u.int("id") }))
+    }
+}
+
+@Rpc
+@Public
+@RateLimit(10)
+fun signInUser(email: String, password: String) {
+    val user = Auth.attempt(email.trim().lowercase(), password) ?: fail(401, "Invalid email or password.")
+    Auth.signIn(user)
+}
+
+/** Takes an account of the demo without a password. */
+@Rpc
+@Public
+@RateLimit(30)
+fun switchUser(id: Int) {
+    if (!Demo.open) fail(403, "Sign in with your email and password.")
+    Auth.signIn(Db.first("SELECT * FROM users WHERE id = ?", id) ?: fail(404, "There is no such account."))
+}
+
+@Rpc
+@Public
+fun signOutUser() { Auth.signOut() }

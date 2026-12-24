@@ -1,8 +1,8 @@
 # What works in the browser
 
 Handlers, `@Shared` functions and markup that follows state become JavaScript. There Kotlin itself works: `if`, `when`,
-`for`, `while`, `try`, `?.`, `?:`, `!!`, templates, lambdas, data classes with `copy()`, enum classes, `is` for texts and
-numbers, `let`, `also`, `apply`, `run`, `with`, `takeIf`, `takeUnless`. And of its library what the list below has, with the
+`for`, `while`, `try`, `?.`, `?:`, `!!`, templates, lambdas, data classes with `copy()`, enum classes, `is` for `String`, `Boolean` and
+exceptions, `let`, `also`, `apply`, `run`, `with`, `takeIf`, `takeUnless`. And of its library what the list below has, with the
 same results as on the server: whole numbers divide to whole numbers and overflow, a `Double` prints as `7.0`, texts compare
 the way Kotlin does it. The tests run hundreds of expressions on both sides and compare.
 

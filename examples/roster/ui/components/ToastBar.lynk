@@ -1,0 +1,12 @@
+/** What any part of the page has to say: they set the context "toast". */
+fun ToastBar(): LynNode? {
+    var toast by context("toast", "")
+    if (toast == "") return null
+
+    return (
+        <div class="toast" role="status">
+            <span>{toast}</span>
+            <button type="button" class="toast-close" aria-label="Close" onClick={{ toast = "" }}>×</button>
+        </div>
+    )
+}

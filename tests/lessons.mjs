@@ -16,7 +16,7 @@ async function guards() {
   await refused('unknown', '@Atuh\n@Route("/api/x")\n@Public\nfun x() = 1\n', /Atuh/, '222: an annotation that doesn\'t exist');
   await refused('inside', '@Page("/")\nfun Index(): LynNode {\n  @Auth\n  fun x() {}\n  return (<b onClick={{ x() }}>x</b>)\n}\n', /@Auth/, '358: a guard inside a function');
   await refused('handler', '@Page("/")\nfun Index(): LynNode {\n  var n by state(1)\n  return (<b onClick={n++}>x</b>)\n}\n', /onClick/, '218: a handler that is no function');
-  await refused('it', '@Page("/")\nfun Index(): LynNode {\n  var t by state("")\n  return (<input value={t} onInput={{ t = it.target.value }} />)\n}\n', /name the event/, 'an event without a name');
+  await refused('it', '@Page("/")\nfun Index(): LynNode {\n  var t by state("")\n  return (<input value={t} onInput={{ t = it.target.value }} />)\n}\n', /gets a name/, 'an event without a name');
   const note = await said('note', '/** @Auth is for later. @dan: write to me. */\n// @oauth\n@Route("/api/x")\n@Public\nfun x() = 1\n');
   check(note.ok, '284, 358: words with @ in a comment are words', note.out);
   const two = await said('two', '@Page("/a")\nfun One(): LynNode = <b>1</b>\n', { 'ui/pages/two.lynk': '@Page("/a")\nfun Two(): LynNode = <b>2</b>\n' });
@@ -135,6 +135,45 @@ fun Part(text: String): LynNode {
   await s.stop();
 }
 
+/** State whose type Kotlin narrows: null in one place, a value in another. Each handler changes it all the same */
+async function narrowed() {
+  const s = await serve(app('narrowed', { 'ui/pages/index.lynk': `data class Box(val id: Int, val text: String)
+
+fun Closer(box: Box, onClose: (String) -> Unit): LynNode = (<i class="closer" onClick={{ onClose("closed " + box.id) }}>{box.text}</i>)
+
+@Page("/")
+fun Index(): LynNode {
+    var open by state<Box?>(null)
+    var note by state("")
+    return (
+        <main>
+            <b id="open" onClick={{ open = Box(1, "one") }}>open</b>
+            {open?.let { o -> <Closer box={o} onClose={{ said -> open = null; note = said }} /> }}
+            {if (open != null) <u onClick={{ open = open.copy(text = open.text + "!"); note = "changed" }}>{open.text}</u> else null}
+            {if (open != null) <s onClick={{ open = null }}>x</s> else null}
+            <button onClick={{ open?.let { o -> open = if (o.id < 3) o.copy(id = o.id + 1) else null } }}>next</button>
+            <p>{note}{open?.id ?: "-"}</p>
+        </main>
+    )
+}
+` }));
+  const p = await open(s, '/');
+  await p.click('#open');
+  await p.click('u');
+  same([p.text('u'), p.text('.closer'), p.text('p')], ['one!', 'one!', 'changed1'], 'narrowed: a value is changed');
+  await p.click('.closer');
+  same([p.find('.closer'), p.find('u'), p.text('p')], [null, null, 'closed 1-'], 'narrowed: a component inside let { } closes itself');
+  await p.click('#open');
+  await p.click('s');
+  same(p.find('u'), null, 'narrowed: null inside if (x != null)');
+  await p.click('#open');
+  for (let i = 0; i < 3; i++) await p.click('button');
+  same(p.text('p'), 'closed 1-', 'narrowed: let { } in a handler');
+  same(p.errors, [], 'narrowed: no errors');
+  p.close();
+  await s.stop();
+}
+
 /** 346: without a locale files and settings are UTF-8 all the same */
 async function plain() {
   const env = { LC_ALL: 'C', LANG: 'C' };
@@ -160,6 +199,57 @@ async function long() {
   check(r.ok && ms < 60000, `336: ${text.split('\n').length} lines in ${ms} ms`, r.out.slice(0, 500));
 }
 
-const all = [guards, browser, lines, plain, long];
+/** Source maps: a position in the browser's code names the line of the file; nothing of the server is in them */
+async function maps() {
+  const text = `val key = "server-only-text"
+
+@Rpc
+@Public
+fun save(n: Int): Int { val note = "server-only-text"; return n + note.length }
+
+@Shared
+fun twice(n: Int): Int {
+    val m = n + n
+    return m
+}
+
+@Page("/")
+fun Index(): LynNode {
+    var n by state(1)
+
+    fun add() {
+        val before = n
+        n = before + twice(1)
+    }
+    return (<main><b onClick={{ add() }}>{n}</b><i onClick={{
+        n = save(n)
+    }}>s</i></main>)
+}
+`;
+  const files = { 'ui/pages/index.lynk': text };
+  const s = await serve(app('maps', files));
+  const html = (await ask(s, '/')).text;
+  const script = [...html.matchAll(/<script data-lyn-components[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]).find(c => c.includes('sourceMappingURL')) || '';
+  const map = JSON.parse(Buffer.from(/base64,(\S+)/.exec(script)?.[1] || 'e30=', 'base64').toString());
+  check(map.sources?.[0]?.startsWith('file:///') && map.sources[0].endsWith('/ui/pages/index.lynk'), 'the map names the file', JSON.stringify(map).slice(0, 300));
+  same([map.sourcesContent?.[0]?.split('\n').length, map.sourcesContent?.[0]?.split('\n')[17], html.includes('server-only') || JSON.stringify(map).includes('server-only')], [text.split('\n').length, '        val before = n', false], '365: only what runs in the browser, at its lines');
+  // The place of a piece of code, read as a browser does
+  const D = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const line = needle => {
+    const code = script.trimStart(), at = code.indexOf(needle), row = code.slice(0, at).split('\n').length - 1, col = at - code.lastIndexOf('\n', at) - 1;
+    let src = 0, found = -1;
+    (map.mappings || '').split(';').forEach((group, r) => { let c = 0; for (const seg of group.split(',').filter(Boolean)) { const v = []; let n = 0, sh = 0; for (const ch of seg) { const d = D.indexOf(ch); n |= (d & 31) << sh; sh += 5; if (!(d & 32)) { v.push(n & 1 ? -(n >> 1) : n >> 1); n = 0; sh = 0; } } c += v[0]; src += v[2]; if (r === row && c <= col) found = src; } });
+    return at < 0 ? needle + ' is not there' : found + 1;
+  };
+  same([line('const before'), line('const m ='), line('"save"')], [18, 9, 22], 'statements at their lines');
+  const far = await ask(s, '/', { headers: { 'X-Forwarded-For': '203.0.113.9' } });
+  check(!far.text.includes('sourceMappingURL'), 'nobody else gets them', far.text.slice(0, 200));
+  await s.stop();
+  const prod = await serve(app('maps-prod', files), { args: ['--prod'], env: { APP_KEY: 'a-key-that-is-long-enough-for-the-tests' } });
+  check(!(await ask(prod, '/')).text.includes('sourceMappingURL'), 'and none in production');
+  await prod.stop();
+}
+
+const all = [guards, browser, lines, narrowed, plain, maps, long];
 await Promise.all([0, 1].map(async () => { for (let f; (f = all.shift());) try { await f(); } catch (e) { check(false, f.name, String(e.stack || e)); } }));
 done('lessons');

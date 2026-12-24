@@ -1,0 +1,121 @@
+import roster.*
+import java.time.LocalDate
+
+@Page("/requests")
+@Auth
+fun Requests(): LynNode {
+    val decides = isAllowed("requests.review")
+    var list by live("requests", requests())
+    var toast by context("toast", "")
+    var show by state("pending")
+    var shift by state(0)
+    var to by state(0)
+    var why by state("")
+    var first by state(LocalDate.now().plusDays(7).toString())
+    var last by state(LocalDate.now().plusDays(8).toString())
+    var reason by state("")
+    var problem by state("")
+    val mine = myShifts()
+    val me = me()!!.id
+    val colleagues = Db.query("SELECT id, name FROM users WHERE id <> ? ORDER BY name", me).map { it.int("id") to it.text("name") }
+    val shown = list.filter { show == "all" || it.status == show }
+    Page.title("Swaps & time off · ShiftGrid")
+
+    fun answer(r: Request, approve: Boolean) {
+        try {
+            list = decide(r.kind, r.id, approve)
+            toast = if (approve) "Approved." else "Rejected."
+        } catch (e: Exception) {
+            toast = e.message ?: "That didn't work."
+        }
+    }
+
+    fun swap() {
+        try {
+            askForSwap(shift, to, why)
+            list = requests()
+            why = ""; shift = 0; to = 0; problem = ""
+            toast = "Your request is sent."
+        } catch (e: Exception) {
+            problem = e.message ?: ""
+        }
+    }
+
+    fun off() {
+        try {
+            askForTimeOff(first, last, reason)
+            list = requests()
+            reason = ""; problem = ""
+            toast = "Your request is sent."
+        } catch (e: Exception) {
+            problem = e.message ?: ""
+        }
+    }
+
+    return (
+        <div class="page">
+            <header class="page-head">
+                <div><h1>Swaps & time off</h1><p class="muted">{if (decides) "What waits for your decision" else "Your requests, and swaps with you"}</p></div>
+                <div class="seg">
+                    {listOf("pending", "approved", "rejected", "all").map { s ->
+                        <button key={s} type="button" class={if (show == s) "seg-btn active" else "seg-btn"} onClick={{ show = s }}>{s}</button>
+                    }}
+                </div>
+            </header>
+            <section class="panel">
+                {if (shown.isEmpty()) <p class="muted none">Nothing here.</p> else null}
+                <div class="req-list">
+                    {shown.map { r ->
+                        <div key={r.key} class="req-card">
+                            <div class="row-between"><strong>{r.who}</strong><span class="pill pill-${r.status}">{r.status}</span></div>
+                            <div class="small muted">{if (r.kind == "swap") "Swap: " else "Time off: "}{r.what}</div>
+                            <p class="req-reason">{r.reason}</p>
+                            {if (r.status == "pending" && decides && !r.mine)
+                                <div class="row-gap">
+                                    <button type="button" class="btn btn-sm btn-primary" onClick={{ answer(r, true) }}>Approve</button>
+                                    <button type="button" class="btn btn-sm btn-danger" onClick={{ answer(r, false) }}>Reject</button>
+                                </div>
+                            else if (r.reviewer != "") <div class="small muted">Decided by {r.reviewer}</div>
+                            else null}
+                        </div>
+                    }}
+                </div>
+            </section>
+            {if (problem != "") <div class="alert alert-danger" role="alert">{problem}</div> else null}
+            <div class="two-col">
+                <section class="panel">
+                    <h2>Swap a shift</h2>
+                    {if (mine.isEmpty()) <p class="muted">You have no more shifts in this week.</p> else
+                        <form class="stack swap" onSubmit={{ swap() }}>
+                            <label class="field"><span>Your shift</span>
+                                <select name="shift" value={shift} onChange={{ e -> shift = e.target.value.toInt() }}>
+                                    <option value="0">Choose one</option>
+                                    {mine.map { <option key={it.id} value={it.id}>{it.day}, {it.start}-{it.finish}</option> }}
+                                </select>
+                            </label>
+                            <label class="field"><span>Who takes it</span>
+                                <select name="to" value={to} onChange={{ e -> to = e.target.value.toInt() }}>
+                                    <option value="0">Choose somebody</option>
+                                    {colleagues.map { (id, name) -> <option key={id} value={id}>{name}</option> }}
+                                </select>
+                            </label>
+                            <label class="field"><span>Why</span><input name="why" value={why} maxlength="300" onInput={{ e -> why = e.target.value }} /></label>
+                            <button class="btn btn-primary">Ask</button>
+                        </form>
+                    }
+                </section>
+                <section class="panel">
+                    <h2>Ask for time off</h2>
+                    <form class="stack off" onSubmit={{ off() }}>
+                        <div class="form-grid">
+                            <label class="field"><span>First day</span><input name="first" type="date" value={first} onInput={{ e -> first = e.target.value }} /></label>
+                            <label class="field"><span>Last day</span><input name="last" type="date" value={last} onInput={{ e -> last = e.target.value }} /></label>
+                        </div>
+                        <label class="field"><span>Why</span><input name="reason" value={reason} maxlength="300" onInput={{ e -> reason = e.target.value }} /></label>
+                        <button class="btn btn-primary">Ask</button>
+                    </form>
+                </section>
+            </div>
+        </div>
+    )
+}

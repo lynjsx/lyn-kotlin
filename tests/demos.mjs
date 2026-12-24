@@ -190,6 +190,92 @@ if (wanted('kanban')) {
   await s.stop();
 }
 
+if (wanted('roster')) {
+  let s = await start('roster');
+  await pages(s, ['/', '/?week=2026-01-07', '/?week=nonsense', '/requests', '/staff', '/login', ['/nowhere', 404]]);
+  const jar = {};
+  const p = await open(s, '/', { jar });
+  const row = name => p.all('.roster-table tbody tr').find(r => r.querySelector('strong')?.textContent === name);
+  const cells = name => [...row(name).querySelectorAll('.shift-cell')];
+  const count = (name, day) => cells(name)[day].querySelectorAll('.shift-pill').length;
+  const kpi = () => p.all('.kpi-val').map(e => e.textContent);
+  same(p.all('.roster-table tbody tr').length, 9, 'roster: everybody and the open shifts');
+  const before = kpi();
+  check(before.length === 4 && before[1] === '3' && /^\$\d+\.\d\d$/.test(before[3]), 'roster: the numbers', before);
+  const drag = async (card, to) => {
+    const send = async (el, type) => { const e = new p.window.Event(type, { bubbles: true, cancelable: true }); e.dataTransfer = { setData() {}, getData: () => '' }; el.dispatchEvent(e); await sleep(10); };
+    await send(card, 'dragstart'); await send(to(), 'dragover'); await send(to(), 'drop'); await p.idle(30);
+  };
+  // Hana's shift on Monday goes to Ben, and back into the open ones
+  same([count('Hana Sato', 0), count('Ben Carter', 0)], [1, 0], 'roster: Hana works on Monday');
+  await drag(cells('Hana Sato')[0].querySelector('.shift-pill'), () => cells('Ben Carter')[0]);
+  await p.until(() => count('Ben Carter', 0) === 1, 'the shift is Ben\'s');
+  same([count('Hana Sato', 0), /^Moved/.test(p.text('.toast'))], [0, true], 'roster: and not Hana\'s any more');
+  // Elena works on Monday already, so this one is refused
+  await drag(cells('Sofia Reyes')[0].querySelector('.shift-pill'), () => cells('Elena Petrova')[0]);
+  await p.until(() => /works 07:00-15:30/.test(p.text('.toast')), 'two shifts at once are refused');
+  same(count('Sofia Reyes', 0), 1, 'roster: and nothing moved');
+  // The window of a new shift: what is asked for after each change
+  await p.click('.new');
+  const field = async (name, value) => { await p.type(`[name=${name}]`, value); await p.idle(30); };
+  await field('employee', '4');
+  await field('day', p.all('[name=day] option')[5].value);
+  await p.until(() => /has this day off/.test(p.text('.compliance-box')), 'a day off');
+  check(p.find('.modal-foot .btn-primary').disabled, 'roster: it can\'t be saved');
+  await field('employee', '0');
+  await p.until(() => !p.find('.modal-foot .btn-primary').disabled, 'an open shift can');
+  await field('finish', '20:15');
+  same(p.text('.compliance-box strong'), '11.7 h', 'roster: the paid time follows');
+  await p.submit('.modal-card form');
+  await p.until(() => !p.find('.modal-card'), 'the window closes');
+  await p.until(() => kpi()[1] === '4', 'an open shift more');
+  // A job gives the open shifts to people, and the page hears of it
+  await p.click('.fill');
+  await p.until(() => +kpi()[1] < 4, 'the job is done and the page follows');
+  const drafts = +/\d+/.exec(p.text('.publish'))[0];
+  check(drafts > 0, 'roster: drafts', drafts);
+  await p.click('.publish');
+  await p.until(() => p.find('.publish').disabled, 'nothing left to publish');
+  await p.type('.search-input', 'hana');
+  same(p.all('.roster-table tbody tr').length, 2, 'roster: a search');
+  await p.click(p.all('.seg-btn')[1]);
+  same(p.all('.cov-card').length, 7, 'roster: the coverage');
+  same(p.errors, [], 'roster: no errors');
+  p.close();
+  const r = await open(s, '/requests', { jar });
+  same(r.all('.req-card').length, 2, 'roster: two requests wait');
+  await r.click('.req-card .btn-primary');
+  await r.until(() => r.all('.req-card').length === 1, 'one is decided');
+  await r.type('[name=reason]', 'A wedding');
+  await r.submit('form.off');
+  await r.until(() => r.all('.req-card').length === 2, 'and a new one asked for');
+  same(r.all('.req-card').filter(c => c.querySelector('button')).length, 1, 'roster: nobody decides about their own');
+  r.close();
+  const st = await open(s, '/staff', { jar });
+  await st.click(st.all('.dept-card')[2]);
+  same([st.all('.staff-card').length, st.all('.rate').length], [2, 2], 'roster: the staff of a department');
+  st.close();
+  await panels(s, 2);
+  await s.stop();
+
+  s = await start('roster', { env: PRODUCTION });
+  for (const u of ['/', '/staff', '/requests']) same((await ask(s, u, { headers: { accept: 'text/html' } })).status, 302, `roster: ${u} asks for a sign-in in production`);
+  same((await ask(s, '/api/roster')).status, 401, 'roster: the roster without a sign-in');
+  await called(s, 'switchUser', [1], 403, 'nobody signs in without a password in production');
+  const signIn = name => called(s, 'signInUser', [`${name}@shiftgrid.io`, PRODUCTION.DEMO_PASSWORD], 200, name);
+  const sofia = await signIn('sofia'), tom = await signIn('tom'), marcus = await signIn('marcus');
+  const week = JSON.parse((await ask(s, '/api/roster', { cookie: sofia.cookie })).text);
+  same([week.cost, week.shifts.filter(x => x.status === 'draft').length], [null, 0], 'roster: staff see neither pay nor drafts');
+  check(!/62\.00|"rate":\d/.test((await ask(s, '/staff', { cookie: sofia.cookie })).text) && (await ask(s, '/staff', { cookie: marcus.cookie })).text.includes('62.00'), 'roster: a colleague\'s pay isn\'t in the page');
+  const open1 = week.shifts.find(x => x.employee === null);
+  await called(s, 'moveShift', [open1.id, 5, open1.day], 403, 'staff don\'t plan', sofia.cookie);
+  await called(s, 'decide', ['off', 1, true], 403, 'nor decide', sofia.cookie);
+  await called(s, 'askForSwap', [week.shifts.find(x => x.employee === 7).id, 4, 'x'], 403, 'nor give away somebody else\'s shift', sofia.cookie);
+  const both = await Promise.all([rpc(s, 'claimShift', [open1.id], { cookie: sofia.cookie }), rpc(s, 'claimShift', [open1.id], { cookie: tom.cookie })]);
+  same(both.map(x => x.status).sort(), [200, 409], 'roster: an open shift goes to one of two');
+  await s.stop();
+}
+
 // A public demo: DEMO_LOGIN=on shows the accounts and their password in production too, and only then
 if (wanted('kanban') || wanted('open')) {
   const env = { ...PRODUCTION, DEMO_LOGIN: 'on' };

@@ -1,0 +1,16 @@
+import roster.*
+
+@Route("/api/roster")
+@Auth
+fun rosterAsJson(week: String = ""): Roster = weekRoster(week)
+
+@Admin(group = "Roster", type = Admin.STATS, title = "This week", order = 1)
+@Permission("shifts.manage")
+fun weekInNumbers(): Map<String, Any?> {
+    val r = weekRoster("")
+    return mapOf("Shifts" to r.shifts.size, "Open" to r.shifts.count { it.employee == null }, "Hours" to hours(worked(r.shifts.filter { it.employee != null })), "Requests waiting" to waiting())
+}
+
+@Admin(group = "Roster", type = Admin.TABLE, title = "Requests", order = 2, columns = ["who", "what", "reason", "status"])
+@Permission("requests.review")
+fun requestTable(status: String = "") = requests().filter { status == "" || it.status == status }

@@ -1,0 +1,44 @@
+import app.Demo
+import roster.demoPeople
+import roster.signInUser
+import roster.switchUser
+
+@Page("/login")
+fun Login(): LynNode {
+    val accounts = demoPeople()
+    var email by state(if (Demo.open) "priya@shiftgrid.io" else "")
+    var password by state(if (Demo.open) Demo.password else "")
+    var problem by state("")
+    val next = Page.query("next", "/")
+    Page.title("Sign in · ShiftGrid")
+
+    fun enter(account: Int?) {
+        try {
+            if (account != null) switchUser(account) else signInUser(email, password)
+            Browser.navigate(next, reload = true)
+        } catch (e: Exception) {
+            problem = e.message ?: "That didn't work."
+        }
+    }
+
+    return (
+        <div class="login-card">
+            <div class="brand" style="margin-bottom:18px">
+                <span class="brand-mark">SG</span>
+                <div><div class="brand-name">ShiftGrid</div><div class="brand-sub">Shift planning in Lyn Kotlin</div></div>
+            </div>
+            <form class="stack" onSubmit={{ enter(null) }}>
+                <label class="field"><span>Email</span><input type="email" required value={email} onInput={{ e -> email = e.target.value }} /></label>
+                <label class="field"><span>Password</span><input type="password" required value={password} onInput={{ e -> password = e.target.value }} /></label>
+                {if (problem != "") <div class="alert alert-danger" role="alert">{problem}</div> else null}
+                <button class="btn btn-primary btn-block">Sign in</button>
+            </form>
+            {if (accounts.isNotEmpty()) <div class="divider">Or take an account of the demo</div> else null}
+            <div class="demo-grid">
+                {accounts.map { p ->
+                    <button type="button" class="demo-btn" onClick={{ enter(p.id) }}><strong>{p.name}</strong><span class="small muted">{p.role} · {p.title}</span></button>
+                }}
+            </div>
+        </div>
+    )
+}

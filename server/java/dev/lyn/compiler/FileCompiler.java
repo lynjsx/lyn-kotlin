@@ -38,6 +38,11 @@ public final class FileCompiler {
             this.serverCalls = serverCalls != null ? serverCalls : Collections.<String>emptySet();
         }
 
+        /** The components' browser code with source maps, for the developer's own browser; not in a built app. */
+        private transient Map<String, String> debugJs;
+        public CompiledFile debug(Map<String, String> js) { debugJs = js; return this; }
+        public String debugJs(String component) { return debugJs == null ? null : debugJs.get(component); }
+
         /** The same for a built app: what runs, without the text it was made from. */
         public CompiledFile withoutSource(String name) {
             List<Analyzer.CompDef> comps = new ArrayList<>();

@@ -1,0 +1,48 @@
+import roster.*
+
+@Page("/staff")
+@Auth
+fun Staff(): LynNode {
+    val all = profiles("")
+    val departments = departments()
+    var department by state(0)
+    var search by state("")
+    var byHours by state(false)
+    val shown = all.filter { (department == 0 || it.department == department) && (it.name + " " + it.title).contains(search.trim(), ignoreCase = true) }
+        .let { list -> if (byHours) list.sortedByDescending { it.planned } else list }
+    Page.title("Staff · ShiftGrid")
+
+    return (
+        <div class="page">
+            <header class="page-head"><div><h1>Staff</h1><p class="muted">Hours are those of this week</p></div></header>
+            <section class="dept-cards">
+                {departments.map { d ->
+                    <button type="button" class={if (department == d.id) "dept-card active" else "dept-card"} onClick={{ department = if (department == d.id) 0 else d.id }}>
+                        <div class="row-between"><strong><span class="dot" style="background:${d.color}"></span> {d.name}</strong><span class="pill pill-subtle">{d.code}</span></div>
+                        <div class="small muted">{d.target} a day · {all.count { it.department == d.id }} people</div>
+                    </button>
+                }}
+            </section>
+            <div class="toolbar">
+                <input type="search" class="search-input" placeholder="Name or title" aria-label="Name or title" value={search} onInput={{ e -> search = e.target.value }} />
+                <button type="button" class="btn btn-sm btn-ghost sort" onClick={{ byHours = !byHours }}>{if (byHours) "By name" else "By hours"}</button>
+            </div>
+            <div class="staff-grid">
+                {shown.map { p ->
+                    <article key={p.id} class="staff-card">
+                        <div class="row-gap">
+                            <div class="avatar" style="background:${color(p.department, departments)}">{initials(p.name)}</div>
+                            <div><strong>{p.name}</strong><div class="small muted">{p.title}</div></div>
+                        </div>
+                        <div class="staff-stats">
+                            {p.rate?.let { rate -> <div class="rate"><span class="muted">Rate</span><strong>{money(rate.toLong())}/h</strong></div> }}
+                            <div><span class="muted">Limit</span><strong>{p.maxHours} h</strong></div>
+                            <div><span class="muted">Planned</span><strong>{hours(p.planned)} h</strong></div>
+                        </div>
+                        <div class="progress-track"><div class={if (p.planned > p.maxHours * 60) "progress-fill fill-danger" else "progress-fill"} style="width:${minOf(100, p.planned * 100 / (p.maxHours * 60))}%"></div></div>
+                    </article>
+                }}
+            </div>
+        </div>
+    )
+}

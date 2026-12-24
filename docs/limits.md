@@ -11,7 +11,6 @@ What is missing or different in 0.1.0.
 - `call()`, which other ports of Lyn have for asking an address with a progress, isn't there. `@Rpc` functions do most of
   it. Uploads with a progress bar need a plain form or a script of your own.
 - A `@Shared` function and a component's body can't start a server call: only handlers can.
-- There are no source maps yet. The browser's tools show the JavaScript that was made; `lynk compile --js FILE` prints it.
 
 ## Elsewhere
 

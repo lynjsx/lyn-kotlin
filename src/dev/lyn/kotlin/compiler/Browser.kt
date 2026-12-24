@@ -36,6 +36,7 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
     private val homes = HashMap<IrFunctionSymbol, Home>()
     private val facts = HashMap<IrFunctionSymbol, Facts>()
     private val edits = ArrayList<() -> Unit>()
+    private val places = SourceMap(job.units.values.toList())
     private val html = cls("dev.lyn.kotlin", "LynHtml")
     private val scope = cls("dev.lyn.kotlin", "LynScope")
 
@@ -203,7 +204,8 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
 
         /** The name of state that a handler's variable stands for. */
         override fun shadow(v: IrValueDeclaration): String? {
-            val g = (v as? IrVariable)?.takeIf { it.isVar }?.initializer as? IrGetValue ?: return null
+            // (inside `chosen?.let { }` Kotlin knows that chosen isn't null, and says so with a cast)
+            val g = strip((v as? IrVariable)?.takeIf { it.isVar }?.initializer) as? IrGetValue ?: return null
             return facts.signals[g.symbol]?.takeIf { it.name == v.name.asString() }?.let { "s." + it.name }
         }
 
@@ -218,7 +220,7 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
             val home = f.fileOrNull?.let { job.units[it.fileEntry.name] }
             try {
                 val ps = parameters(f, e)
-                script.parts[f.symbol] = "const $n = ($ps) => ${emit.function(f, e, frame)};"
+                script.parts[f.symbol] = "const $n = ($ps) => ${emit.function(f, e, frame)};".let { if (home != null) places.of(it, home.first) else it }
             } catch (x: Unsupported) {
                 if (home != null) error(home.first, home.second, x.at, "${Emit.plain(f)}() is @Shared, and the browser can't do this: ${x.message}")
                 throw Unsupported(at, "${Emit.plain(f)}() can't run in the browser (${x.message})")
@@ -269,7 +271,7 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
         val n = script.name(fn.name.asString())
         script.named[fn.symbol] = n
         try {
-            script.parts[fn.symbol] = "const $n = ${Drawn(fn, script).write()};"
+            script.parts[fn.symbol] = places.of("const $n = ${Drawn(fn, script).write()};", homes[fn.symbol]!!.unit)
         } catch (x: Unsupported) {
             val h = homes[fn.symbol]!!
             val line = h.unit.source.line(h.code.source(maxOf(0, x.at.startOffset)))
@@ -419,7 +421,7 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
             val e = Env(frame, HashMap(), region, Types.kind(f.returnType) != 'H' && (writes(f) || asks), emptyList(), this)
             val ps = parameters(f, e)
             val body = emit.function(f, e, frame)
-            script.parts[f.symbol] = "const $n = ${if (frame.waits) "async " else ""}(s, p${if (ps == "") "" else ", $ps"}) => $body;"
+            script.parts[f.symbol] = places.of("const $n = ${if (frame.waits) "async " else ""}(s, p${if (ps == "") "" else ", $ps"}) => $body;", home.unit)
             return n to "s, p, "
         }
 
@@ -539,7 +541,7 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
                 val e = Env(f, HashMap(), r, false, emptyList(), this)
                 val x = v.initializer!!
                 val code = arrow(x, e) { y, z -> emit.ex(y, z) }
-                script.parts[org.jetbrains.kotlin.ir.symbols.impl.IrSimpleFunctionSymbolImpl()] = "const $n = (s, p) => __pe.d(s, ${js(n)}, () => $code);"
+                script.parts[org.jetbrains.kotlin.ir.symbols.impl.IrSimpleFunctionSymbolImpl()] = places.of("const $n = (s, p) => __pe.d(s, ${js(n)}, () => $code);", home.unit)
                 derived[v.symbol] = n
             } ?: run { derived[v.symbol] = "undefined" }
             edits.add { r.apply(list, v) }
@@ -729,11 +731,13 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
             val name = fn.name.asString()
             var code = "__lyn.register(${js(name)}, { ${defs.joinToString(", ")} });"
             if (script.parts.isNotEmpty()) code = "(() => { ${script.parts.values.joinToString("\n")}\n$code })();"
-            code = MARK.replace(code, "").replace(Regex(" {2,}"), " ")
+            val marked = code
+            code = SourceMap.plain(code)
             if ("__kt." in code) { script.modules.add("kotlin"); script.modules.add("blocks") }
             val modules = listOf("blocks", "kotlin", "components", "context", "server", "live").filter { it in script.modules }
             val file = home.unit.source.file
             job.scripts.getOrPut(file) { LinkedHashMap() }[name] = code
+            job.debug.getOrPut(file) { LinkedHashMap() }[name] = places.debug(marked, home.unit, name)
             job.meta.getOrPut(file) { LinkedHashMap() }[name] = CompMeta(true, modules, emptyList(), code.toByteArray().size)
             job.calls.getOrPut(file) { LinkedHashSet() }.addAll(script.calls)
             val shape = script.shape()
@@ -907,6 +911,5 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
     companion object {
         private val SHARED = FqName("dev.lyn.kotlin.Shared")
         private val RPC = FqName("dev.lyn.kotlin.Rpc")
-        private val MARK = Regex("\u0001[0-9]+\u0002")
     }
 }

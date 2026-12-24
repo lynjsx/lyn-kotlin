@@ -130,7 +130,12 @@ private fun words(e: Throwable): String = when (e) {
 
 /** What a file becomes: the Kotlin that Kotlin's compiler gets, or with --js the browser's part. */
 private fun compile(file: String, js: Boolean): Int {
-    val out = FileCompiler.compileSource(Files.readString(Path.of(file)), file, null)
+    // A file of an app is compiled with the app, whose other files it may use
+    val path = Path.of(file).toAbsolutePath().normalize()
+    if (!Files.isRegularFile(path)) throw Stop("There is no file $file")
+    val root = generateSequence(path.parent) { it.parent }.firstOrNull { Files.exists(it.resolve("lyn.json")) }
+    val out = root?.let { val p = LynProject(LynConfig.load(it)); try { p.rebuild(); p.compiledFiles()[path] } finally { p.close() } }
+        ?: FileCompiler.compileSource(Files.readString(path), file, null)
     if (!js) println(out.hostCode())
     else if (out.jsComponents().values.all { it.isEmpty() }) println("// No JavaScript: nothing in this file has state or handlers")
     else for ((name, code) in out.jsComponents()) if (code.isNotEmpty()) println("// $name (needs ${out.meta()[name]?.modules()?.joinToString()})\n$code")

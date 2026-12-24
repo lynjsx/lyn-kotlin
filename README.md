@@ -86,7 +86,7 @@ Works and is tested: state, handlers, reactive markup, lists with keys, forms, c
 routes and layouts, sign-in, migrations, the queue, the schedule, hot reloading, Studio, Lyn Admin, ready-made components,
 the language server, and the commands above.
 
-Missing: source maps, `call()`, a VS Code extension, Windows. [Limits](docs/limits.md) has the whole list.
+Missing: `call()`, a VS Code extension, Windows. [Limits](docs/limits.md) has the whole list.
 
 The [guides](docs/README.md) explain the rest, and [llms.txt](llms.txt) is a short version for coding assistants.
 

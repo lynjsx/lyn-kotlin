@@ -1,0 +1,209 @@
+import roster.*
+
+@Page("/")
+@Auth
+fun Week(): LynNode {
+    val week = Page.query("week")
+    val plans = isAllowed("shifts.manage")
+    val roster by live("roster", weekRoster(week))
+    var toast by context("toast", "")
+    var department by state(0)
+    var search by state("")
+    var view by state("grid")
+    var dragged by state(0)
+    var over by state("")
+    var editing by state<Shift?>(null)
+    Page.title("Roster · ${roster.label}")
+
+    val people = roster.employees.filter { (department == 0 || it.department == department) && it.name.contains(search.trim(), ignoreCase = true) }
+    val shown = roster.shifts.filter { department == 0 || it.department == department }
+    val given = shown.filter { it.employee != null }
+    val open = shown.filter { it.employee == null }
+    val drafts = shown.count { it.status == "draft" }
+
+
+    fun drop(employee: Int?, day: String) {
+        val id = dragged
+        dragged = 0
+        over = ""
+        if (id == 0) return
+        try {
+            val said = moveShift(id, employee, day)
+            toast = if (said.warnings.isEmpty()) "Moved." else "Moved, but: ${said.warnings.joinToString(" ")}"
+        } catch (e: Exception) {
+            toast = e.message ?: "That didn't work."
+        }
+    }
+
+    fun claim(id: Int) {
+        try {
+            claimShift(id)
+            toast = "The shift is yours."
+        } catch (e: Exception) {
+            toast = e.message ?: "That didn't work."
+        }
+    }
+
+    fun publish() {
+        try {
+            toast = "${publishWeek(roster.week)} shifts are out."
+        } catch (e: Exception) {
+            toast = e.message ?: "That didn't work."
+        }
+    }
+
+    fun fill() {
+        try {
+            startFilling(roster.week)
+            toast = "Looking for people. The week shows them when it is done."
+        } catch (e: Exception) {
+            toast = e.message ?: "That didn't work."
+        }
+    }
+
+    fun begin(employee: Int?, day: String) {
+        editing = Shift(0, employee, roster.employees.firstOrNull { it.id == employee }?.department ?: roster.departments[0].id, day, "08:00", "16:30", 30, "draft", "")
+    }
+
+    return (
+        <div class="page">
+            <header class="page-head">
+                <div>
+                    <div class="week-nav">
+                        <a href="/?week=${roster.before}" class="btn btn-sm btn-ghost">← Before</a>
+                        <h1 class="week-title">{roster.label}</h1>
+                        <a href="/?week=${roster.after}" class="btn btn-sm btn-ghost">After →</a>
+                        <a href="/" class="btn btn-sm btn-ghost">This week</a>
+                    </div>
+                    <p class="muted">{if (plans) "Drag a shift to another day or person, or press a cell to add one" else "Take an open shift, or ask for a swap"}</p>
+                </div>
+                <div class="head-actions">
+                    {if (plans)
+                        <div class="head-actions">
+                            <button type="button" class="btn btn-ghost fill" disabled={open.isEmpty()} onClick={{ fill() }}>⚡ Fill open shifts</button>
+                            <button type="button" class="btn btn-ghost publish" disabled={drafts == 0} onClick={{ publish() }}>✓ Publish {drafts} drafts</button>
+                            <button type="button" class="btn btn-primary new" onClick={{ begin(null, roster.days[0].date) }}>+ New shift</button>
+                        </div>
+                    else null}
+                </div>
+            </header>
+
+            <section class="kpi-strip">
+                <div class="kpi-card"><div class="kpi-label">Shifts with somebody</div><div class="kpi-val">{given.size}</div><div class="kpi-sub">{drafts} of them drafts</div></div>
+                <div class="kpi-card"><div class="kpi-label">Open shifts</div><div class={if (open.isEmpty()) "kpi-val" else "kpi-val text-warn"}>{open.size}</div><div class="kpi-sub">Anybody may take them</div></div>
+                <div class="kpi-card"><div class="kpi-label">Hours</div><div class="kpi-val">{hours(worked(given))}</div><div class="kpi-sub">paid, without breaks</div></div>
+                {roster.cost?.let { cost -> <div class="kpi-card pay"><div class="kpi-label">Cost of the week</div><div class="kpi-val">{money(cost)}</div><div class="kpi-sub">all departments</div></div> }}
+            </section>
+
+            <section class="toolbar">
+                <div class="dept-pills">
+                    <button type="button" class={if (department == 0) "chip active" else "chip"} onClick={{ department = 0 }}>All</button>
+                    {roster.departments.map { d ->
+                        <button key={d.id} type="button" class={if (department == d.id) "chip active" else "chip"} onClick={{ department = d.id }}>
+                            <span class="dot" style="background:${d.color}"></span>{d.code}
+                        </button>
+                    }}
+                </div>
+                <div class="toolbar-right">
+                    <input type="search" class="search-input" placeholder="Find somebody" aria-label="Find somebody" value={search} onInput={{ e -> search = e.target.value }} />
+                    <div class="seg">
+                        <button type="button" class={if (view == "grid") "seg-btn active" else "seg-btn"} onClick={{ view = "grid" }}>Grid</button>
+                        <button type="button" class={if (view == "cover") "seg-btn active" else "seg-btn"} onClick={{ view = "cover" }}>Coverage</button>
+                    </div>
+                </div>
+            </section>
+
+            {if (view == "grid")
+                <div class="roster-wrap">
+                    <table class="roster-table">
+                        <thead>
+                            <tr>
+                                <th class="col-emp">{people.size} people</th>
+                                {roster.days.map { d ->
+                                    <th key={d.date} class={"col-day" + (if (d.today) " today" else "") + (if (d.weekend) " weekend" else "")}>
+                                        <div class="day-head"><span class="day-dow">{d.name}</span><span class="day-num">{d.label}</span></div>
+                                    </th>
+                                }}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr class="open-row">
+                                <td class="emp-cell"><div class="emp-title"><span class="open-badge">OPEN</span> <strong>Nobody yet</strong></div></td>
+                                {roster.days.map { d ->
+                                    <td key={d.date} class={if (over == "0 ${d.date}") "shift-cell today" else "shift-cell"} onDragOver={{ e -> if (plans) { e.preventDefault(); over = "0 ${d.date}" } }} onDrop={{ e -> e.preventDefault(); drop(null, d.date) }}>
+                                        {open.filter { it.day == d.date }.map { s ->
+                                            <div key={s.id} class="shift-pill shift-open" draggable={plans} style="border-left-color:${color(s.department, roster.departments)}" onDragStart={{ dragged = s.id }}>
+                                                <div class="shift-top"><span class="shift-time">{s.start}-{s.finish}</span></div>
+                                                <div class="shift-meta">{s.notes}</div>
+                                                <div class="shift-actions">
+                                                    <button type="button" class="mini-btn mini-claim" onClick={{ claim(s.id) }}>Take it</button>
+                                                    {if (plans) <button type="button" class="mini-btn" onClick={{ editing = s }}>Edit</button> else null}
+                                                </div>
+                                            </div>
+                                        }}
+                                    </td>
+                                }}
+                            </tr>
+                            {people.map { p ->
+                                <PersonRow key={p.id} person={p} roster={roster} shifts={shown.filter { it.employee == p.id }} plans={plans} over={over}
+                                    onDrag={{ id -> dragged = id }} onOver={{ place -> over = place }} onPut={{ day -> drop(p.id, day) }}
+                                    onEdit={{ shift -> editing = shift }} onAdd={{ day -> begin(p.id, day) }} />
+                            }}
+                        </tbody>
+                    </table>
+                </div>
+            else
+                <section class="panel">
+                    <h2>Who is there, day by day</h2>
+                    <div class="cov-grid">
+                        {roster.days.map { d ->
+                            val there = given.count { it.day == d.date }
+                            val wanted = roster.departments.filter { department == 0 || it.id == department }.sumOf { it.target }
+                            <div key={d.date} class="cov-card">
+                                <div class="cov-date">{d.name}, {d.label}</div>
+                                <div class="cov-num">{there} <span>/ {wanted} wanted</span></div>
+                                <div class="progress-track"><div class={if (there < wanted) "progress-fill fill-warn" else "progress-fill"} style="width:${minOf(100, there * 100 / wanted)}%"></div></div>
+                                <div class="small muted">{if (there < wanted) "${wanted - there} missing" else "Enough people"}</div>
+                            </div>
+                        }}
+                    </div>
+                </section>
+            }
+            {editing?.let { s -> <ShiftEditor key={s.id} shift={s} roster={roster} onClose={{ said -> editing = null; if (said != "") toast = said }} /> }}
+        </div>
+    )
+}
+
+fun PersonRow(person: Employee, roster: Roster, shifts: List<Shift>, plans: Boolean, over: String, onDrag: (Int) -> Unit, onOver: (String) -> Unit, onPut: (String) -> Unit, onEdit: (Shift) -> Unit, onAdd: (String) -> Unit): LynNode {
+    val sum = worked(shifts)
+    val limit = person.maxHours * 60
+    return (
+        <tr>
+            <td class="emp-cell">
+                <div class="emp-top">
+                    <span class="dot" style="background:${color(person.department, roster.departments)}"></span> <strong>{person.name}</strong>
+                    {if (sum > limit) <span class="pill pill-danger">+{hours(sum - limit)} h</span> else null}
+                </div>
+                <div class="muted small">{person.title}</div>
+                <div class="util-row">
+                    <div class="util-bar"><div class={if (sum > limit) "util-fill over" else "util-fill"} style="width:${minOf(100, sum * 100 / limit)}%"></div></div>
+                    <span class="small muted">{hours(sum)}/{person.maxHours} h</span>
+                </div>
+            </td>
+            {roster.days.map { d ->
+                <td key={d.date} class={"shift-cell" + (if (d.weekend) " weekend" else "") + (if (over == "${person.id} ${d.date}") " today" else "")}
+                    onDragOver={{ e -> if (plans) { e.preventDefault(); onOver("${person.id} ${d.date}") } }} onDrop={{ e -> e.preventDefault(); onPut(d.date) }}>
+                    {if (d.date in person.off) <div class="off-pill">Day off</div> else null}
+                    {shifts.filter { it.day == d.date }.map { s ->
+                        <button key={s.id} type="button" class={"shift-pill" + (if (s.status == "draft") " shift-draft" else "")} draggable={plans} disabled={!plans}
+                            style="border-left-color:${color(s.department, roster.departments)}" onDragStart={{ onDrag(s.id) }} onClick={{ onEdit(s) }}>
+                            <div class="shift-top"><span class="shift-time">{s.start}-{s.finish}</span>{if (s.status == "draft") <span class="shift-dept">DRAFT</span> else null}</div>
+                            <div class="shift-meta">{hours(paid(s.start, s.finish, s.pause))} h{if (s.notes != "") " · ${s.notes}" else ""}</div>
+                        </button>
+                    }}
+                    {if (plans && d.date !in person.off) <button type="button" class="cell-add" aria-label="Add a shift for ${person.name} on ${d.name}" onClick={{ onAdd(d.date) }}>+</button> else null}
+                </td>
+            }}
+        </tr>
+    )
+}

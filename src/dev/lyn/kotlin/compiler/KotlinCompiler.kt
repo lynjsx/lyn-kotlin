@@ -30,6 +30,7 @@ import java.nio.file.Path
 /** One build's files on their way through Kotlin's compiler, and what the plugin finds out there. */
 class Job(val units: Map<String, Pair<Unit1, Generated>>, val index: Index? = null) { // by the path of the generated file
     val scripts = LinkedHashMap<String, LinkedHashMap<String, String>>() // file, component, code
+    val debug = LinkedHashMap<String, LinkedHashMap<String, String>>() // the same with its source map
     val meta = LinkedHashMap<String, LinkedHashMap<String, CompMeta>>()
     val calls = LinkedHashMap<String, MutableSet<String>>()
     val errors = ArrayList<CompileError>()
@@ -139,7 +140,7 @@ class KotlinCompiler : HostCompiler {
             for ((path, pair) in byPath.entries.sortedBy { it.key }) {
                 val (u, g) = pair
                 val key = u.source.file
-                out[path] = CompiledFile(key, u.facade, FileCompiler.sha1Hex(u.source.text), g.code, job.scripts[key] ?: LinkedHashMap(), job.meta[key] ?: LinkedHashMap(), u.analysis, LinkedHashSet(job.calls[key] ?: emptySet()))
+                out[path] = CompiledFile(key, u.facade, FileCompiler.sha1Hex(u.source.text), g.code, job.scripts[key] ?: LinkedHashMap(), job.meta[key] ?: LinkedHashMap(), u.analysis, LinkedHashSet(job.calls[key] ?: emptySet())).debug(job.debug[key])
             }
             return out
         } finally {
@@ -185,6 +186,8 @@ class KotlinCompiler : HostCompiler {
         Job.current = job
         val code = try { K2JVMCompiler().exec(collector, Services.EMPTY, args) } finally { Job.current = null }
         found.addAll(job.errors)
+        // (beside other errors a missing `it` is mostly what they lead to: a list that isn't known has no items)
+        if (found.any { Words.NO_IT !in (it.rawMessage ?: "") }) found.removeAll { Words.NO_IT in (it.rawMessage ?: "") }
         if (found.isNotEmpty()) throw many(found.distinctBy { "${it.file}:${it.line}:${it.col}:${it.rawMessage}" }.sortedWith(compareBy({ it.file }, { it.line }, { it.col })))
         if (code.code != 0) throw CompileError("Kotlin's compiler stopped (${code.name.lowercase().replace('_', ' ')}) without saying why", files.firstOrNull() ?: "", 1, 1)
     }
@@ -228,6 +231,7 @@ class KotlinCompiler : HostCompiler {
 
 /** Kotlin's messages where they would speak of code that nobody wrote. */
 object Words {
+    const val NO_IT = "There is no `it` here. The event of a handler gets a name: onInput={{ e -> text = e.target.value }}"
     fun of(message: String, u: Unit1, pos: Int, code: String): String {
         val word = Regex("[A-Za-z_][A-Za-z0-9_]*").find(u.source.text, pos)?.takeIf { it.range.first == pos }?.value
         val inComponent = u.functions.lastOrNull { it.component && it.bodyPos in 0..pos && pos < it.bodyPos + it.body.length }
@@ -236,7 +240,7 @@ object Words {
             if (name != null && name in inComponent.states) return "State changes in handlers only, not while the page is drawn: `$name` can be set in onClick={{ ... }}, or in a `fun` of the component that a handler calls"
         }
         // (`it.target`: the compiler's own libraries have a package `it`, so the name behind the dot is what isn't found)
-        if ("Unresolved reference 'it'" in message || "Unresolved reference" in message && "receiver" !in message && Regex("\\bit\\s*\\??\\.\\s*$").containsMatchIn(u.source.text.substring(maxOf(0, pos - 8), pos))) return "There is no `it` here. The event of a handler gets a name: onInput={{ e -> text = e.target.value }}"
+        if ("Unresolved reference 'it'" in message || "Unresolved reference" in message && "receiver" !in message && Regex("\\bit\\s*\\??\\.\\s*$").containsMatchIn(u.source.text.substring(maxOf(0, pos - 8), pos))) return NO_IT
         if ("no value passed for parameter" in message.lowercase() && u.source.text.getOrNull(pos - 1) == '<') return message.replace("parameter", "the parameter") + " <$word>"
         return message
     }

@@ -1,0 +1,173 @@
+package roster
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters.previousOrSame
+
+data class Department(val id: Int, val code: String, val name: String, val color: String, val target: Int)
+data class Shift(val id: Int, val employee: Int?, val department: Int, val day: String, val start: String, val finish: String, val pause: Int, val status: String, val notes: String)
+data class Employee(val id: Int, val name: String, val title: String, val department: Int, val maxHours: Int, val off: List<String>)
+data class Day(val date: String, val name: String, val label: String, val today: Boolean, val weekend: Boolean)
+/** cost: what the week costs in cents; null for those who may not see pay. */
+data class Roster(val week: String, val label: String, val before: String, val after: String, val days: List<Day>, val departments: List<Department>, val employees: List<Employee>, val shifts: List<Shift>, val cost: Long?)
+/** What speaks against a shift: blocked are reasons to refuse it, warnings aren't. */
+data class Check(val blocked: List<String>, val warnings: List<String>)
+
+@Shared
+fun minutes(time: String): Int = time.take(2).toInt() * 60 + time.drop(3).take(2).toInt()
+
+/** Paid minutes. A shift that ends before it begins ends on the next day. */
+@Shared
+fun paid(start: String, finish: String, pause: Int): Int {
+    val length = minutes(finish) - minutes(start)
+    return maxOf(0, (if (length <= 0) length + 24 * 60 else length) - pause)
+}
+
+/** 7.5 for 450 */
+@Shared
+fun hours(minutes: Int): String = if (minutes % 60 == 0) "${minutes / 60}" else "${minutes / 60}.${minutes % 60 * 10 / 60}"
+
+@Shared
+fun worked(shifts: List<Shift>): Int = shifts.sumOf { paid(it.start, it.finish, it.pause) }
+
+@Shared
+fun color(department: Int, all: List<Department>): String = all.firstOrNull { it.id == department }?.color ?: "#64748b"
+
+fun monday(week: String): LocalDate =
+    (try { LocalDate.parse(week) } catch (e: java.time.DateTimeException) { LocalDate.now() }).with(previousOrSame(DayOfWeek.MONDAY))
+
+private fun shift(r: Row) = Shift(r.int("id"), r.intOrNull("employee_id"), r.int("department_id"), r.text("day"), r.text("start"), r.text("finish"), r.int("pause"), r.text("status"), r.text("notes"))
+
+/** The shifts of a week as the visitor may see them: drafts only for those who plan. */
+@Rpc
+@Auth
+fun weekRoster(week: String): Roster {
+    val from = monday(week)
+    val days = (0L..6L).map { from.plusDays(it) }
+    val shifts = Db.query("SELECT * FROM shifts WHERE day BETWEEN ? AND ? ORDER BY day, start, id", days.first(), days.last()).map(::shift)
+        .filter { it.status != "draft" || isAllowed("shifts.manage") }
+    val off = Db.query("SELECT user_id, first, last FROM time_off WHERE status = 'approved' AND first <= ? AND last >= ?", days.last(), days.first())
+    val rates = Db.query("SELECT id, rate_cents FROM users").associate { it.int("id") to it.int("rate_cents") }
+    return Roster(
+        from.toString(), "${from.format(SHORT)} - ${days.last().format(SHORT)} ${days.last().year}", from.minusWeeks(1).toString(), from.plusWeeks(1).toString(),
+        days.map { Day(it.toString(), it.format(NAME), it.format(SHORT), it == LocalDate.now(), it.dayOfWeek >= DayOfWeek.SATURDAY) },
+        departments(),
+        Db.query("SELECT * FROM users ORDER BY department_id, name").map { u ->
+            Employee(u.int("id"), u.text("name"), u.text("title"), u.int("department_id"), u.int("max_hours"),
+                days.map { it.toString() }.filter { d -> off.any { it.int("user_id") == u.int("id") && d in it.text("first")..it.text("last") } })
+        },
+        shifts,
+        if (isAllowed("pay.view")) shifts.sumOf { paid(it.start, it.finish, it.pause).toLong() * (rates[it.employee] ?: 0) / 60 } else null,
+    )
+}
+
+private val SHORT = DateTimeFormatter.ofPattern("MMM d", java.util.Locale.ENGLISH)
+private val NAME = DateTimeFormatter.ofPattern("EEE", java.util.Locale.ENGLISH)
+
+fun departments(): List<Department> = Db.query("SELECT * FROM departments ORDER BY id").map { Department(it.int("id"), it.text("code"), it.text("name"), it.text("color"), it.int("target")) }
+
+private fun at(day: String, time: String) = LocalDate.parse(day).atTime(minutes(time) / 60, minutes(time) % 60)
+
+/** Looks at what else the employee has: other shifts, days off, the hours of the week. */
+fun check(s: Shift): Check {
+    val who = s.employee ?: return Check(emptyList(), emptyList())
+    val employee = Db.first("SELECT name, max_hours FROM users WHERE id = ?", who) ?: return Check(listOf("There is no such employee."), emptyList())
+    val begin = at(s.day, s.start)
+    val end = at(s.day, s.finish).let { if (it > begin) it else it.plusDays(1) }
+    val blocked = ArrayList<String>()
+    val warnings = ArrayList<String>()
+    val from = monday(s.day)
+    val near = Db.query("SELECT * FROM shifts WHERE employee_id = ? AND id <> ? AND day BETWEEN ? AND ?", who, s.id, from.minusDays(1), from.plusDays(7)).map(::shift)
+    for (other in near) {
+        val b = at(other.day, other.start)
+        val e = at(other.day, other.finish).let { if (it > b) it else it.plusDays(1) }
+        if (begin < e && b < end) blocked.add("${employee.text("name")} works ${other.start}-${other.finish} on ${other.day} already.")
+        else if (minOf(java.time.Duration.between(e, begin).abs(), java.time.Duration.between(end, b).abs()).toHours() < 10) warnings.add("Less than 10 hours of rest beside the shift on ${other.day}.")
+    }
+    if (Db.first("SELECT id FROM time_off WHERE user_id = ? AND status = 'approved' AND first <= ? AND last >= ?", who, s.day, s.day) != null) blocked.add("${employee.text("name")} has this day off.")
+    val week = worked(near.filter { it.day >= from.toString() && it.day <= from.plusDays(6).toString() }) + paid(s.start, s.finish, s.pause)
+    if (week > employee.int("max_hours") * 60) warnings.add("${hours(week)} h in this week, over the limit of ${employee.int("max_hours")} h.")
+    return Check(blocked, warnings)
+}
+
+private fun valid(s: Shift): Shift {
+    validate(mapOf("day" to s.day, "status" to s.status, "notes" to s.notes, "pause" to s.pause),
+        mapOf("day" to "required", "status" to "required|in:draft,published,open", "notes" to "nullable|string|max:200", "pause" to "int|min:0|max:180"))
+    val time = Regex("([01][0-9]|2[0-3]):[0-5][0-9]")
+    if (!time.matches(s.start) || !time.matches(s.finish)) fail(422, "A time is written like 08:30.")
+    if (try { LocalDate.parse(s.day).toString() != s.day } catch (e: java.time.DateTimeException) { true }) fail(422, "There is no such day.")
+    if (Db.first("SELECT id FROM departments WHERE id = ?", s.department) == null) fail(422, "There is no such department.")
+    // Somebody's shift isn't open, and nobody's is
+    return s.copy(status = if (s.employee == null) "open" else if (s.status == "open") "draft" else s.status, notes = s.notes.trim())
+}
+
+@Rpc
+@Permission("shifts.manage")
+fun previewShift(s: Shift): Check = check(valid(s))
+
+@Rpc
+@Permission("shifts.manage")
+fun saveShift(s: Shift): Check = Db.transaction {
+    val shift = valid(s)
+    val found = check(shift)
+    if (found.blocked.isNotEmpty()) fail(409, found.blocked.joinToString(" "))
+    val row = arrayOf("employee_id" to shift.employee, "department_id" to shift.department, "day" to shift.day, "start" to shift.start, "finish" to shift.finish,
+        "pause" to shift.pause, "status" to shift.status, "notes" to shift.notes)
+    if (shift.id == 0) Db.insert("shifts", *row) else if (Db.update("shifts", shift.id, *row) == 0) fail(404, "This shift is gone.")
+    found
+}.also { liveNotify("roster") }
+
+/** A shift is dropped on another day or person. */
+@Rpc
+@Permission("shifts.manage")
+fun moveShift(id: Int, employee: Int?, day: String): Check =
+    saveShift(shift(Db.first("SELECT * FROM shifts WHERE id = ?", id) ?: fail(404, "This shift is gone.")).copy(employee = employee, day = day))
+
+@Rpc
+@Permission("shifts.manage")
+fun deleteShift(id: Int) {
+    if (Db.delete("shifts", id) == 0) fail(404, "This shift is gone.")
+    liveNotify("roster")
+}
+
+@Rpc
+@Permission("shifts.manage")
+fun publishWeek(week: String): Int {
+    val from = monday(week)
+    Db.run("UPDATE shifts SET status = 'published' WHERE status = 'draft' AND day BETWEEN ? AND ?", from, from.plusDays(6))
+    liveNotify("roster")
+    return Db.query("SELECT id FROM shifts WHERE status = 'published' AND day BETWEEN ? AND ?", from, from.plusDays(6)).size
+}
+
+/** An open shift for whoever is signed in. Two people press at once: the statement gives it to one. */
+@Rpc
+@Permission("shifts.claim")
+fun claimShift(id: Int) {
+    val me = Auth.user()!!.int("id")
+    Db.transaction {
+        val s = shift(Db.first("SELECT * FROM shifts WHERE id = ? AND employee_id IS NULL", id) ?: fail(409, "Somebody else has this shift now."))
+        val found = check(s.copy(employee = me))
+        if (found.blocked.isNotEmpty()) fail(409, found.blocked.joinToString(" "))
+        Db.run("UPDATE shifts SET employee_id = ?, status = 'published' WHERE id = ? AND employee_id IS NULL", me, id)
+    }
+    liveNotify("roster")
+}
+
+@Rpc
+@Permission("shifts.manage")
+fun startFilling(week: String): String = LynQueue.dispatch("fill-open-shifts", mapOf("week" to monday(week).toString()))
+
+/** Gives each open shift to the first of its department who can take it without a warning. */
+fun fillOpenShifts(week: String, progress: (Int, Int) -> Unit): Int {
+    val from = monday(week)
+    val open = Db.query("SELECT * FROM shifts WHERE employee_id IS NULL AND day BETWEEN ? AND ? ORDER BY day", from, from.plusDays(6)).map(::shift)
+    var given = 0
+    open.forEachIndexed { i, s ->
+        val taker = Db.query("SELECT id FROM users WHERE department_id = ? AND role = 'staff' ORDER BY id", s.department).map { it.int("id") }
+            .firstOrNull { id -> check(s.copy(employee = id)).let { it.blocked.isEmpty() && it.warnings.isEmpty() } }
+        if (taker != null) { Db.run("UPDATE shifts SET employee_id = ?, status = 'draft' WHERE id = ? AND employee_id IS NULL", taker, s.id); given++ }
+        progress(i + 1, open.size)
+    }
+    return given
+}

@@ -1,0 +1,40 @@
+import roster.demoPeople
+import roster.me
+import roster.waiting
+
+val menu = listOf(Triple("/", "▦", "Week"), Triple("/requests", "⇄", "Swaps & time off"), Triple("/staff", "◎", "Staff"))
+
+fun Layout(children: LynNode): LynNode {
+    val user = me()
+    val here = Page.path()
+    Page.title("ShiftGrid")
+    Page.head("<link rel=\"stylesheet\" href=\"/style.css\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+
+    if (user == null || here == "/login") return <div class="app-shell auth-shell"><main class="main-area auth-main">{children}</main></div>
+    val badge = waiting()
+    return (
+        <div class="app-shell">
+            <aside class="sidebar">
+                <div class="brand">
+                    <span class="brand-mark">SG</span>
+                    <div>
+                        <div class="brand-name">ShiftGrid</div>
+                        <div class="brand-sub">Shift planning in Lyn Kotlin</div>
+                    </div>
+                </div>
+                <nav class="nav-list">
+                    {menu.map { (path, icon, title) ->
+                        <a href={path} class={if (here == path) "nav-item active" else "nav-item"}>
+                            <span class="nav-ic">{icon}</span><span>{title}</span>
+                            {if (path == "/requests" && badge > 0) <span class="nav-badge">{badge}</span> else null}
+                        </a>
+                    }}
+                </nav>
+                <div class="sidebar-spacer"></div>
+                <SidebarControls me={user} others={demoPeople()} />
+            </aside>
+            <main class="main-area">{children}</main>
+            <ToastBar />
+        </div>
+    )
+}
