@@ -1,0 +1,21 @@
+#!/usr/bin/env sh
+# Lyn Kotlin's command. It needs Java 17 or newer; the Kotlin compiler is the one that `make` fetched, or LYNK_KOTLIN.
+set -eu
+SELF="$0"
+while [ -h "$SELF" ]; do
+  LINK="$(readlink "$SELF")"
+  case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname -- "$SELF")/$LINK" ;; esac
+done
+HOME_DIR="$(CDPATH= cd -- "$(dirname -- "$SELF")/.." && pwd)"
+if [ ! -f "$HOME_DIR/build/lynk.jar" ]; then
+  echo "Lyn Kotlin isn't built yet: run make in $HOME_DIR" >&2
+  exit 1
+fi
+KOTLIN="${LYNK_KOTLIN:-$(cat "$HOME_DIR/build/kotlin-home" 2>/dev/null || echo "$HOME_DIR/build/kotlinc")}"
+if [ ! -f "$KOTLIN/lib/kotlin-compiler.jar" ]; then
+  echo "No Kotlin compiler in $KOTLIN: run make in $HOME_DIR, or set LYNK_KOTLIN to an unpacked kotlinc 2.5.0" >&2
+  exit 1
+fi
+if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then JAVA="$JAVA_HOME/bin/java"; else JAVA=java; fi
+exec "$JAVA" ${LYNK_JAVA_OPTS:--Xmx1024m} -XX:+UseSerialGC -XX:TieredStopAtLevel=4 -Dlynk.home="$HOME_DIR" \
+  -cp "$HOME_DIR/build/lynk.jar:$KOTLIN/lib/kotlin-stdlib.jar:$KOTLIN/lib/kotlin-compiler.jar" dev.lyn.kotlin.cli.MainKt "$@"

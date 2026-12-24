@@ -1,0 +1,46 @@
+/**
+ * Pagination: a windowed page bar (two pages either side of the current one, with ellipses), Prev/Next and an
+ * item range summary. Server-rendered links, so it ships no JavaScript and works in MPA and SPA navigation.
+ *
+ * page      current page, 1-based (clamped to 1..lastPage)
+ * lastPage  number of pages, at least 1
+ * total     number of matching records
+ * perPage   records per page
+ * baseUrl   URL prefix the page number is appended to, e.g. "/posts?page="
+ */
+public LynNode Pagination(
+    int page,
+    int lastPage,
+    int total,
+    int perPage = 20,
+    String baseUrl = "?page="
+) {
+    int last = Math.max(1, lastPage);
+    int cur = Math.max(1, Math.min(last, page));
+    int from = total == 0 ? 0 : (cur - 1) * perPage + 1;
+    int to = Math.min(total, cur * perPage);
+    int start = Math.max(1, cur - 2);
+    int end = Math.min(last, cur + 2);
+    String link = "padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;text-decoration:none;color:inherit";
+    String off = "padding:6px 10px;border:1px solid #e2e8f0;border-radius:6px;color:#94a3b8";
+    String here = "padding:6px 10px;border:1px solid #10b981;background:#10b981;color:#fff;border-radius:6px;text-decoration:none;font-weight:600";
+
+    return (
+        <nav aria-label="Pagination" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 0;font:13px/1.4 ui-sans-serif,system-ui,sans-serif">
+            <span style="color:#64748b">
+                Showing <strong>{from}</strong>–<strong>{to}</strong> of <strong>{total}</strong>
+            </span>
+            <div style="display:flex;align-items:center;gap:6px">
+                {cur > 1 ? <a href={baseUrl + (cur - 1)} rel="prev" style={link}>Prev</a> : <span style={off}>Prev</span>}
+                {start > 1 ? <a href={baseUrl + 1} style={link}>1</a> : null}
+                {start > 2 ? <span style="padding:0 4px;color:#94a3b8">…</span> : null}
+                {map(range(start, end), p -> (
+                    <a key={p} href={baseUrl + p} aria-current={p == cur ? "page" : null} style={p == cur ? here : link}>{p}</a>
+                ))}
+                {end < last - 1 ? <span style="padding:0 4px;color:#94a3b8">…</span> : null}
+                {end < last ? <a href={baseUrl + last} style={link}>{last}</a> : null}
+                {cur < last ? <a href={baseUrl + (cur + 1)} rel="next" style={link}>Next</a> : <span style={off}>Next</span>}
+            </div>
+        </nav>
+    );
+}

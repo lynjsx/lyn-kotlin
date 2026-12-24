@@ -1,0 +1,73 @@
+/**
+ * VirtualList: renders 10,000+ rows smoothly. Only the rows inside the scroll viewport, plus an overscan buffer,
+ * exist in the DOM; a filter box searches every column.
+ *
+ * rows       the records, each a Map (an "id" key makes row keys stable and enables row picking)
+ * columns    [{key, label}], in display order
+ * rowHeight  height of one row in px
+ * height     height of the scroll viewport in px
+ * overscan   rows rendered above and below the viewport
+ * searchPlaceholder  placeholder text of the filter box
+ */
+public LynNode VirtualList(
+    List<Map<String, Object>> rows,
+    List<Map<String, Object>> columns,
+    int rowHeight = 40,
+    int height = 460,
+    int overscan = 6,
+    String searchPlaceholder = "Filter rows..."
+) {
+    int top = state(0);
+    String search = state("");
+    Object picked = state(null);
+
+    String needle = lower(trim(search));
+    List<Map<String, Object>> filtered = eq(needle, "")
+        ? rows
+        : filter(rows, r -> any(columns, c -> contains(lower(get(r, get(c, "key"))), needle)));
+    int total = size(filtered);
+    int first = Math.max(0, top - overscan);
+    int last = total == 0 ? -1 : Math.min(total - 1, top + ceilDiv(height, Math.max(1, rowHeight)) + overscan);
+    List<Map<String, Object>> inView = slice(filtered, first, last + 1);
+    String summary = total == 0 ? "0 rows" : "Window " + (first + 1) + "–" + (last + 1) + " of " + total;
+
+    return (
+        <section style="font:13px/1.4 ui-sans-serif,system-ui,sans-serif;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#fff;color:#0f172a">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid #e2e8f0;background:#f8fafc">
+                <input
+                    type="search"
+                    value={search}
+                    placeholder={searchPlaceholder}
+                    onInput={e -> { search = e.target.value; top = 0; }}
+                    style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;font:13px inherit;min-width:220px"
+                />
+                <span style="color:#64748b">{summary}</span>
+            </div>
+            <div style="display:flex;padding:8px 14px;border-bottom:1px solid #e2e8f0;background:#f8fafc;font-weight:600;color:#475569">
+                {map(columns, col -> (
+                    <div key={get(col, "key")} style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:8px">{get(col, "label")}</div>
+                ))}
+            </div>
+            <div
+                onScroll={e -> { top = toInt(e.target.scrollTop / Math.max(1, rowHeight)); }}
+                style={"height:" + height + "px;overflow-y:auto;position:relative"}
+            >
+                <div style={"height:" + (total * rowHeight) + "px;position:relative"}>
+                    <div style={"transform:translateY(" + (first * rowHeight) + "px)"}>
+                        {map(inView, r -> (
+                            <div
+                                key={get(r, "id")}
+                                onClick={() -> { picked = get(r, "id"); }}
+                                style={"height:" + rowHeight + "px;box-sizing:border-box;display:flex;align-items:center;padding:0 14px;border-bottom:1px solid #f1f5f9;cursor:pointer;background:" + (picked != null && eq(get(r, "id"), picked) ? "#ecfdf5" : "#fff")}
+                            >
+                                {map(columns, col -> (
+                                    <div key={get(col, "key")} style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:8px">{str(get(r, get(col, "key")))}</div>
+                                ))}
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </div>
+        </section>
+    );
+}
