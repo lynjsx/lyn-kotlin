@@ -203,6 +203,11 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
         }
 
         /** The name of state that a handler's variable stands for. */
+        override fun asked(v: IrValueDeclaration): Pair<String, Int>? {
+            val s = facts.signals[v.symbol]?.takeIf { it.kind == "call" } ?: return null
+            return s.name to facts.signals.values.filter { it.kind == "call" }.indexOf(s)
+        }
+
         override fun shadow(v: IrValueDeclaration): String? {
             // (inside `chosen?.let { }` Kotlin knows that chosen isn't null, and says so with a cast)
             val g = strip((v as? IrVariable)?.takeIf { it.isVar }?.initializer) as? IrGetValue ?: return null
@@ -291,7 +296,7 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
         override fun value(v: IrValueDeclaration, env: Env): String? {
             shadow(v)?.let { return it }
             failed[v.symbol]?.let { throw Unsupported(it.at, it.message) }
-            facts.signals[v.symbol]?.let { return "s." + it.name }
+            facts.signals[v.symbol]?.let { if (it.kind == "call") throw Unsupported(it.call, "`${it.name}` is used by what it has: ${it.name}.data, ${it.name}.loading, ${it.name}.run(...). Hand those on") else return "s." + it.name }
             if (v is IrValueParameter && v.parent == fn) return if (inDefaults) throw Unsupported(v, "The value of a parameter that isn't given can't come from another parameter here") else "p." + v.name.asString()
             return null
         }
@@ -386,6 +391,7 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
         private val attrs = ArrayList<String>()
         private val blocks = ArrayList<String>()
         private val page = ArrayList<String>()
+        private val calls = ArrayList<String>()
         private var elements = 0
         private var spots = 0
         private val b = DeclarationIrBuilder(context, fn.symbol, fn.startOffset, fn.endOffset)
@@ -402,7 +408,7 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
 
         override fun value(v: IrValueDeclaration, env: Env): String? {
             shadow(v)?.let { return it }
-            facts.signals[v.symbol]?.let { return "s." + it.name }
+            facts.signals[v.symbol]?.let { if (it.kind == "call") throw Unsupported(it.call, "`${it.name}` is used by what it has: ${it.name}.data, ${it.name}.loading, ${it.name}.run(...). Hand those on") else return "s." + it.name }
             derived[v.symbol]?.let { return "$it(s, p)" }
             if (v is IrValueParameter && v.parent == fn && Types.kind(v.type) == 'F') return "null"
             if (v.symbol in facts.moving && v is IrVariable) throw Unsupported(v, if (v.isVar) "`${v.name.asString()}` is changed while the page is drawn and depends on state. The browser follows values: compute it in one expression (sumOf, count, joinToString, fold, or run { ... })"
@@ -496,6 +502,9 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
                 edits.add { r.apply(list, s) }
                 return
             }
+            var asks: IrCall? = null
+            s.acceptVoidAll { if (it is IrCall && fq(it.symbol.owner) == "dev.lyn.kotlin.LynCall.run") asks = it }
+            asks?.let { r -> attempt(r) { throw Unsupported(r, "run() is for handlers: here the page is being drawn. A request that is sent when the page is shown is a call() with lazy = false") } }
             // A loop that adds up what follows state
             var wrong: IrSetValue? = null
             s.acceptVoidAll { if (it is IrSetValue && it.symbol in facts.moving) wrong = it }
@@ -505,9 +514,19 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
         private fun IrElement.returns(): Boolean { var f = false; acceptVoidAll { if (it is IrReturn && it.returnTargetSymbol == fn.symbol) f = true }; return f }
 
         private fun signal(s: Signal, list: MutableList<IrStatement>) {
-            for (a in s.call.arguments.drop(1)) if (a != null && facts.moves(a, emptyMap())) { attempt(a) { throw Unsupported(a, "`${s.name}` begins with a value that depends on other state. State begins with a value from the server; what follows from state is an ordinary val") } }
+            if (s.kind != "call") for (a in s.call.arguments.drop(1)) if (a != null && facts.moves(a, emptyMap())) { attempt(a) { throw Unsupported(a, "`${s.name}` begins with a value that depends on other state. State begins with a value from the server; what follows from state is an ordinary val") } }
             when (s.kind) {
                 "context" -> script.modules.add("context")
+                "call" -> attempt(s.call) {
+                    script.modules.add("call"); script.modules.add("kotlin")
+                    val r = Region()
+                    fun part(a: IrExpression) = "(s, p) => ${arrow(a, env(r)) { v, e -> emit.ex(v, e) }}"
+                    val method = s.call.arguments[3]
+                    val lazy = s.call.arguments[4]?.let(::part) ?: ((strip(method) as? IrConst)?.value as? String).let { if (method != null && it == null) throw Unsupported(s.call, "Say lazy = true or false when the method is computed") else (it ?: "GET") != "GET" }
+                    val vars = listOf("data", "status", "error", "loading", "progress", "errorData", "code").joinToString(", ") { "$it: ${js("${s.name}.$it")}" }
+                    calls.add("{ vars: { $vars }, url: ${part(s.call.arguments[2]!!)}${method?.let { ", method: ${part(it)}" } ?: ""}, lazy: $lazy }")
+                    edits.add { r.apply(list, s.variable) }
+                }
                 "live" -> attempt(s.call) {
                     script.modules.add("live"); script.modules.add("server")
                     val c = strip(s.call.arguments[3]) as? IrCall
@@ -727,6 +746,7 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
             if (texts.isNotEmpty()) defs.add("texts: { ${texts.joinToString(", ")} }")
             if (attrs.isNotEmpty()) defs.add("attrs: [ ${attrs.joinToString(", ")} ]")
             if (blocks.isNotEmpty()) defs.add("blocks: { ${blocks.joinToString(", ")} }")
+            if (calls.isNotEmpty()) defs.add("calls: [ ${calls.joinToString(", ")} ]")
             if (page.isNotEmpty()) defs.add("page: [ ${page.joinToString(", ")} ]")
             val name = fn.name.asString()
             var code = "__lyn.register(${js(name)}, { ${defs.joinToString(", ")} });"
@@ -734,7 +754,7 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
             val marked = code
             code = SourceMap.plain(code)
             if ("__kt." in code) { script.modules.add("kotlin"); script.modules.add("blocks") }
-            val modules = listOf("blocks", "kotlin", "components", "context", "server", "live").filter { it in script.modules }
+            val modules = listOf("blocks", "kotlin", "components", "context", "server", "live", "call").filter { it in script.modules }
             val file = home.unit.source.file
             job.scripts.getOrPut(file) { LinkedHashMap() }[name] = code
             job.debug.getOrPut(file) { LinkedHashMap() }[name] = places.debug(marked, home.unit, name)

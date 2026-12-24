@@ -62,6 +62,21 @@ const TESTS = {
     await p.idle(50);
     same(p.text('.problem'), 'A note needs a text.', 'what the server refuses is caught');
     p.close();
+    const up = await open(s, '/upload');
+    await up.until(() => up.text('#time') === 'UTC', 'call() asks when the page is there');
+    await up.click('button');
+    await up.until(() => up.text('#time') === 'Asia/Manila', 'and again, with the state of now');
+    const send = (name, text, type) => {
+      const input = up.find('input[type=file]');
+      Object.defineProperty(input, 'files', { configurable: true, value: [new up.window.File([text], name, { type })] });
+      input.dispatchEvent(new up.window.Event('change', { bubbles: true }));
+    };
+    send('note.txt', 'hello', 'text/plain');
+    await up.until(() => up.find('#saved'), 'a file is sent');
+    check(/^5 bytes are kept as [\w-]+\.txt$/.test(up.text('#saved')) && !up.find('progress') && !up.find('#error'), 'and the answer has its type', up.text('main'));
+    send('page.txt', '\x89PNG\r\n\x1a\n' + '\0'.repeat(40), 'image/png');
+    await up.until(() => up.find('#error'), 'a refusal is in the page');
+    up.close();
     const rate = await open(s, '/rate');
     await rate.click(rate.all('.stars button')[4]);
     same([rate.text('p'), rate.text('.stars')], ['5 of 5', '★★★★★'], 'a handler as a prop');

@@ -360,6 +360,7 @@ F.kotlin.internal.ir.noWhenBranchMatchedException = __kt.fail("No branch of when
 F.kotlin.internal.ir.throwNoWhenBranchMatchedException = __kt.fail("No branch of when fits")
 F.kotlin.error = __kt.fail(#0)
 F.dev.lyn.kotlin.fail = __kt.fail(#1, #0)
+F.dev.lyn.kotlin.urlEncode = encodeURIComponent(#0).replace(/\*/g, "%2A").replace(/%7E/g, "~")
 F.dev.lyn.kotlin.fieldErrors = __kt.fieldErrors(#0)
 """
 
@@ -409,6 +410,11 @@ F.dev.lyn.kotlin.LynElement.checked = !!#0.checked
 F.dev.lyn.kotlin.LynElement.name = (#0.getAttribute("name") || "")
 F.dev.lyn.kotlin.LynElement.id = (#0.getAttribute("id") || "")
 F.dev.lyn.kotlin.LynElement.scrollTop = Math.trunc(#0.scrollTop || 0)
+F.dev.lyn.kotlin.LynElement.file = ((#0.files && #0.files[0]) || null)
+F.dev.lyn.kotlin.LynElement.files = Array.from(#0.files || [])
+F.dev.lyn.kotlin.LynFile.name = #0.name
+F.dev.lyn.kotlin.LynFile.size = #0.size
+F.dev.lyn.kotlin.LynFile.type = #0.type
 F.dev.lyn.kotlin.LynElement.data = #0.getAttribute("data-" + #1)
 F.dev.lyn.kotlin.LynElement.focus = #0.focus()
 F.dev.lyn.kotlin.LynElement.reset = #0.reset()

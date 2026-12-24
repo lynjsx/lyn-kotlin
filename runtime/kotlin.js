@@ -7,7 +7,7 @@
  * first and second; an object of a data class one with its properties; an enum's constant its name; a Char a text of one;
  * a Long a number, or its digits as text where a number would round it.
  */
-__lyn.extend('kotlin', ({ global, lyn, php, modules }) => {
+__lyn.extend('kotlin', ({ global, lyn, php, modules, raw }) => {
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
   class KotlinError extends Error {
@@ -303,7 +303,7 @@ __lyn.extend('kotlin', ({ global, lyn, php, modules }) => {
     if (v === null || v === undefined || typeof v !== 'object') return v;
     if (Array.isArray(v)) return v.map(node);
     if (!has(v, '$h')) return v;
-    const key = lyn.raw ? lyn.raw(v) : v;
+    const key = raw(v);
     let made = nodes.get(key);
     if (!made) {
       const t = document.createElement('template');
@@ -326,6 +326,42 @@ __lyn.extend('kotlin', ({ global, lyn, php, modules }) => {
     const f = problems(e) || {};
     return Object.keys(f).map((k) => [k, String(Array.isArray(f[k]) ? f[k][0] : f[k])]);
   };
+
+  // --- call(): JSON as Kotlin's values and back. A type is "s" text, "i" Int, "n" number, "b" Boolean, "*" anything
+  // simple, ["?", type] or null, ["l", items], ["m", values], ["e", constants] or { property: type }
+  const convert = (v, t, back, at) => {
+    const no = () => { throw new TypeError((back ? 'run() can\'t send this: ' : 'The answer of call() isn\'t what was expected: ') + (at || 'the value') + ' is ' + (v === undefined ? 'missing' : v === null ? 'null' : Array.isArray(v) ? 'a list' : typeof v)); };
+    if (t[0] === '?') return v === null || v === undefined ? null : convert(v, t[1], back, at);
+    if (t === 's') return typeof v === 'string' ? v : no();
+    if (t === 'i') return Number.isInteger(v) ? v : no();
+    if (t === 'n') return typeof v === 'number' || (typeof v === 'string' && /^-?\d+$/.test(v)) ? v : no();
+    if (t === 'b') return typeof v === 'boolean' ? v : no();
+    if (t === '*') return v === null || typeof v !== 'object' ? (v === undefined ? no() : v) : no();
+    if (t[0] === 'e') return t[1].includes(v) ? v : no();
+    if (v === null || typeof v !== 'object') return no();
+    if (t[0] === 'l') return Array.isArray(v) ? v.map((x, i) => convert(x, t[1], back, (at || '') + '[' + i + ']')) : no();
+    if (t[0] === 'm') {
+      if (back) return Object.fromEntries(v.map((x) => [x[0], convert(x[1], t[1], back, x[0])]));
+      return Array.isArray(v) ? (v.length ? no() : []) : Object.keys(v).map((k) => [k, convert(v[k], t[1], back, k)]);
+    }
+    if (t[0] === 'o') return Object.fromEntries(v.map((x) => [x[0], convert(x[1], t[1][x[0]], back, x[0])])); // a map with known keys
+    if (Array.isArray(v)) return no();
+    const out = {};
+    for (const k of Object.keys(t)) out[k] = convert(v[k], t[k], back, (at ? at + '.' : '') + k);
+    return out;
+  };
+  const answers = new WeakMap();
+  /** An answer as the Kotlin type; null, and a line in the console, when it is something else. */
+  const typed = (v, t) => {
+    if (v === null || v === undefined) return null;
+    const key = typeof v === 'object' ? raw(v) : v;
+    if (typeof key === 'object' && answers.has(key)) return answers.get(key);
+    let out = null;
+    try { out = convert(key, t, false, ''); } catch (e) { console.error('[Lyn] ' + e.message); }
+    if (typeof key === 'object') answers.set(key, out);
+    return out;
+  };
+  const outgoing = (v, t) => convert(v && typeof v === 'object' ? raw(v) : v, t, true, '');
 
   // --- the page
   const mounted = (el) => ({ type: 'mount', target: el, currentTarget: el, preventDefault() {}, stopPropagation() {} });
@@ -358,7 +394,7 @@ __lyn.extend('kotlin', ({ global, lyn, php, modules }) => {
     indexOfLast: (l, f) => { for (let i = l.length - 1; i >= 0; i--) if (f(l[i])) return i; return -1; }, partition: (l, f) => ({ first: l.filter((x) => f(x)), second: l.filter((x) => !f(x)) }),
     map: (l, f) => Array.isArray(l) && f ? l.map((x) => f(x)) : map(l), mindex, mget, mgetOr, mgetSure, mplus, associate, associateBy, associateWith, groupBy,
     add, addAll: (l, more) => { l.push(...more); return more.length > 0; }, remove, removeAt, removeIf, into, set, mset, mremove,
-    copy, put, orNull, also, takeIf, object, wait, aalso, atakeIf, node, html, isA, fail, fieldErrors,
+    copy, put, orNull, also, takeIf, object, wait, aalso, atakeIf, node, html, isA, fail, fieldErrors, typed, outgoing,
     el: (x) => x, mounted, form, drag, dragged, go, focus, copyText,
     load: (k) => kept((s) => s.getItem(k)), save: (k, v) => { kept((s) => s.setItem(k, v)); }, forget: (k) => { kept((s) => s.removeItem(k)); }
   };

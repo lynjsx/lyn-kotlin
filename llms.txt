@@ -10,6 +10,7 @@
 - `@Page("/jobs/{id}")` on a component that says its address itself
 - `@Route("/api/items", methods = ["POST"])`: an endpoint; what it returns becomes JSON; a parameter `req: LynRequest` is the request
 - `@Rpc`: callable from handlers. An endpoint and an `@Rpc` function need one of `@Public`, `@Auth`, `@Auth("ability")`, `@Permission("key")`, or it is a compile error
+- `val res by call<T>("/api/x", method = "POST")`: an address that the page follows: `res.data`, `.loading`, `.error`, `.progress`, `.problems`, `res.run(body)`
 - `@RateLimit(10, per = 60)`, `@Middleware("name")`, `@Admin(group = "Shop", type = Admin.TABLE, title = "Orders")`
 - `@Shared` on a function or a top-level `val`: it may run in the browser, so everybody can read it
 

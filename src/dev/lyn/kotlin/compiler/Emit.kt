@@ -107,6 +107,8 @@ interface Component {
     fun guard(cond: IrExpression, yes: Boolean, env: Env): IrExpression?
     /** Notes a problem so that the next one is found too; false: it is for the caller. */
     fun note(x: Unsupported): Boolean
+    /** For a variable by call(): its name, and which of the component's calls it is. */
+    fun asked(v: IrValueDeclaration): Pair<String, Int>?
     /** The state that a handler's variable stands for: s.name. */
     fun shadow(v: IrValueDeclaration): String?
 }
@@ -633,12 +635,59 @@ class Emit(private val script: Script) {
         else "`$n` isn't among the functions of Kotlin's library that the browser part has. Compute the value on the server (a val that isn't built from state, or an @Rpc function)"
     }
 
+    /** A member of what `by call(...)` gives: each is state of its own in the page. */
+    private fun asked(e: IrCall, member: String, env: Env): String {
+        val (n, at) = (strip(e.arguments[0]) as? IrGetValue)?.let { env.whole.asked(it.symbol.owner) } ?: no(e, "`$member` can be asked only of a value made with `by call(...)` in this component")
+        fun state(k: String) = "s[${js("$n.$k")}]"
+        return when (member) {
+            "data" -> "__kt.typed(${state("data")}, ${described(Types.arg(e.arguments[0]!!.type, 0) ?: no(e, "What call() answers has to be said: call<Weather>(...)"), e)})"
+            "problems" -> "__kt.fieldErrors({ data: ${state("errorData")} })"
+            "run" -> {
+                if (!env.handler) no(e, "run() is for handlers: a GET is asked by itself when the page is there")
+                val body = e.arguments[1]
+                val k = body?.let { Types.kind(it.type) }
+                env.frame.waits = true
+                val v = if (body == null || strip(body).let { it is IrConst && it.value == null }) "" else if (Types.name(body.type) == "dev.lyn.kotlin.LynFile") ", " + ex(body, env)
+                else if (k == 'M' || k == 'A' || k == 'L') ", __kt.outgoing(${ex(body, env)}, ${sent(body, e)})" else no(body, "run() sends a map, a data class, a list or a file")
+                "(await s.__call($at$v))"
+            }
+            else -> state(member)
+        }
+    }
+
+    /** The same for what is sent: in mapOf("name" to name, "tags" to tags) each value has a type of its own. */
+    private fun sent(x: IrExpression, at: IrElement): String {
+        val c = strip(x) as? IrCall
+        val pairs = (c?.takeIf { fq(it.symbol.owner) == "kotlin.collections.mapOf" }?.arguments?.get(0)?.let { (it as? IrVararg)?.elements ?: listOf(it) }).orEmpty().map { strip(it as? IrExpression) as? IrCall }
+        val keys = pairs.map { p -> p?.takeIf { fq(it.symbol.owner) == "kotlin.to" }?.let { (strip(it.arguments[0]) as? IrConst)?.value as? String } }
+        if (pairs.isEmpty() || keys.any { it == null }) return described(x.type, at)
+        return "[\"o\", { ${pairs.indices.joinToString(", ") { js(keys[it]!!) + ": " + sent(pairs[it]!!.arguments[1]!!, at) }} }]"
+    }
+
+    /** A type for the browser's part, which makes Kotlin's values of JSON and JSON of them; see typed() in runtime/kotlin.js. */
+    private fun described(t: IrType, at: IrElement, depth: Int = 0): String {
+        if (depth > 8) no(at, "${Types.show(t)} is too deep for call()")
+        val d = when (Types.kind(t)) {
+            'S', 'V', 'C' -> "\"s\""
+            'I' -> "\"i\""
+            'J', 'D' -> "\"n\""
+            'B' -> "\"b\""
+            'O' -> "[\"e\", [${Types.entries(Types.cls(t)!!).joinToString(", ") { js(it.name.asString()) }}]]"
+            'L' -> "[\"l\", ${described(Types.item(t) ?: no(at, "The kind of items isn't known"), at, depth + 1)}]"
+            'M' -> { if (Types.arg(t, 0)?.let(Types::kind) != 'S') no(at, "Maps of call() have texts as their keys"); "[\"m\", ${described(Types.arg(t, 1) ?: no(at, "The kind of values isn't known"), at, depth + 1)}]" }
+            'A' -> "{ " + Types.properties(Types.cls(t)!!).joinToString(", ") { p -> js(p.name.asString()) + ": " + described(p.getter?.returnType ?: p.backingField!!.type, at, depth + 1) } + " }"
+            else -> if (Types.name(t) == "kotlin.Any") "\"*\"" else no(at, "call() can't send or read ${Types.show(t)}: it knows texts, numbers, Boolean, lists, maps and data classes")
+        }
+        return if (Types.nullable(t)) "[\"?\", $d]" else d
+    }
+
     private fun call(e: IrCall, env: Env): String {
         val f = e.symbol.owner
         val name = fq(f)
         val a = e.arguments
         val first = a.firstOrNull()
         markup(e)?.let { fn -> return kids(fn, env, true) }
+        if (name.startsWith("dev.lyn.kotlin.LynCall.")) return asked(e, name.substringAfterLast('.'), env)
         if (name.endsWith("oWhenBranchMatchedException")) return "__kt.fail(\"No branch of when fits\")"
         COMPARE[name]?.let { op ->
             if (Types.kind(a[0]!!.type) == 'J' || Types.kind(a[1]!!.type) == 'J') return "(__kt.lcmp(${ex(a[0]!!, env)}, ${ex(a[1]!!, env)}) $op 0)"

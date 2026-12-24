@@ -117,6 +117,41 @@ private fun compiled(what: String): Nothing = throw IllegalStateException("$what
 /** A value that the page follows: `var count by state(0)`. It changes in handlers only. */
 fun <T> state(initial: T): T = compiled("state()")
 
+/**
+ * An address that the browser asks, and that the page follows: `val weather by call<Weather>("/api/weather?city=$city")`.
+ * GET is asked when the page is there, everything else (or with lazy) only by run().
+ */
+fun <T> call(url: String, method: String = "GET", lazy: Boolean = method != "GET"): LynCall<T> = compiled("call()")
+
+/** What a call has so far. On the server that is nothing: the browser asks. */
+class LynCall<T> internal constructor() {
+    /** The last good answer. */
+    val data: T? get() = null
+    /** "idle", "loading", "success" or "error" */
+    val status: String get() = "idle"
+    val loading: Boolean get() = false
+    /** What went wrong, in the server's words. */
+    val error: String? get() = null
+    /** The problems by field that validate() found. */
+    val problems: Map<String, String> get() = emptyMap()
+    /** The status of the last answer, or 0. */
+    val code: Int get() = 0
+    /** How much of what is sent has arrived, 0 to 100. */
+    val progress: Int get() = 0
+    /** Asks, again too. With something to send: a map, a data class or a file. An older request that is still running is forgotten. */
+    fun run(body: Any? = null) { browser() }
+}
+
+/** A file that somebody chose, in a handler: `e.target.file`. */
+class LynFile internal constructor() {
+    val name: String get() = browser()
+    val size: Long get() = browser()
+    val type: String get() = browser()
+}
+
+/** A text as part of an address: "a b" is "a%20b". */
+fun urlEncode(text: String): String = java.net.URLEncoder.encode(text, Charsets.UTF_8).replace("+", "%20").replace("%21", "!").replace("%27", "'").replace("%28", "(").replace("%29", ")").replace("%7E", "~")
+
 /** Whether the visitor has a permission. */
 fun isAllowed(permission: String): Boolean = Base.allowed(permission)
 
@@ -167,6 +202,9 @@ class LynElement internal constructor() {
     val name: String get() = browser()
     val id: String get() = browser()
     val scrollTop: Int get() = browser()
+    /** The chosen file of <input type="file">, or null. */
+    val file: LynFile? get() = browser()
+    val files: List<LynFile> get() = browser()
     /** The value of data-NAME, or null. */
     fun data(name: String): String? = browser()
     fun focus() { browser() }
@@ -247,6 +285,11 @@ class LynScope(private val name: String) {
 
     /** A value that is loaded anew when somebody tells the channel: `var orders by live("orders", listOrders())`. */
     fun <T> live(name: String, channel: String, value: T): T { state[name] = value; return value }
+
+    fun <T> call(name: String, url: String, method: String = "GET", lazy: Boolean = method != "GET"): LynCall<T> {
+        for ((k, v) in listOf("data" to null, "status" to "idle", "loading" to false, "error" to null, "errorData" to null, "code" to 0, "progress" to 0)) state["$name.$k"] = v
+        return LynCall()
+    }
 
     fun _live(name: String, channel: String, rpc: String, args: Array<Any?>) {
         (live ?: LinkedHashMap<String, Any?>().also { live = it })[name] = Base.live(channel, rpc, args.map { KotlinValues.wire(it, null) })

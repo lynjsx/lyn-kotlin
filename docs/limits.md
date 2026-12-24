@@ -8,8 +8,8 @@ What is missing or different in 0.1.0.
   compile error. Compute it on the server: in a `val` that isn't built from state, or in an `@Rpc` function.
 - `Float`, `Long` beyond 2^53 in calculations, dates, `Regex`, `StringBuilder`, sequences with `yield`, coroutines and
   classes of your own that aren't `data class` or `enum class` aren't there.
-- `call()`, which other ports of Lyn have for asking an address with a progress, isn't there. `@Rpc` functions do most of
-  it. Uploads with a progress bar need a plain form or a script of your own.
+- `call()` asks this site or others by HTTP; its answers are texts, numbers, lists, maps and data classes. A Promise of a
+  script of your own can't be waited for.
 - A `@Shared` function and a component's body can't start a server call: only handlers can.
 
 ## Elsewhere

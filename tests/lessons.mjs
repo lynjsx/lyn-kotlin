@@ -1,7 +1,7 @@
 // What went wrong in other ports of Lyn before: the numbers are those of their list of lessons.
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, serve, open, rpc, ask, run, check, same, done, ROOT } from './lib.mjs';
+import { app, serve, open, rpc, ask, run, check, same, done, sleep, stopAll, ROOT } from './lib.mjs';
 
 /** What `lynk check` says about a page's code */
 async function said(name, code, more = {}) {
@@ -174,6 +174,77 @@ fun Index(): LynNode {
   await s.stop();
 }
 
+/** call(): what is sent and read has its Kotlin types; the last request counts */
+async function calls() {
+  const s = await serve(app('calls', { 'ui/pages/index.lynk': `enum class Size { SMALL, LARGE }
+data class Tea(val name: String, val price: Double, val size: Size, val tags: List<String>, val stock: Map<String, Int>, val note: String?)
+data class Wrong(val name: Int)
+
+@Route("/api/tea")
+@Public
+fun tea(): Tea = Tea("Assam", 7.0, Size.LARGE, listOf("black"), mapOf("b" to 2, "a" to 1), null)
+
+@Route("/api/order", methods = ["POST"])
+@Public
+fun order(req: LynRequest): Map<String, Any?> {
+    val d = validate(req.jsonMap(), mapOf("name" to "required|string|min:3", "stock" to "required"))
+    return mapOf("said" to d.toString())
+}
+
+@Route("/api/slow")
+@Public
+fun slow(n: Int): Int { Thread.sleep(if (n == 1) 400L else 10L); return n }
+
+@Page("/")
+fun Index(): LynNode {
+    var n by state(1)
+    val tea by call<Tea>("/api/tea")
+    val wrong by call<Wrong>("/api/tea")
+    val order by call<Map<String, String>>("/api/order", method = "POST")
+    val slow by call<Int>("/api/slow?n=$n", lazy = true)
+    val sum = tea.data?.stock?.values?.sum() ?: 0
+    return (
+        <main>
+            <p id="tea">{tea.data?.let { "\${it.name} \${it.price} \${it.size == Size.LARGE} \${it.tags.size} \${it.stock.entries.joinToString { x -> x.key + x.value }} \${it.note ?: "none"}" }}</p>
+            <p id="sum">{sum} {tea.status} {tea.code}</p>
+            <p id="wrong">{if (wrong.data == null) "nothing" else "something"} {wrong.status}</p>
+            <b id="map" onClick={{ order.run(mapOf("name" to "Ada", "stock" to mapOf("x" to n))) }}>map</b>
+            <b id="class" onClick={{ tea.data?.let { order.run(it) } }}>class</b>
+            <b id="bad" onClick={{ order.run(mapOf("name" to "A")) }}>bad</b>
+            <p id="order">{order.data?.get("said")}{order.code}</p>
+            <p id="problems">{order.problems.keys.joinToString()}</p>
+            <b id="slow" onClick={{ slow.run(); }}>slow</b>
+            <b id="next" onClick={{ n++; slow.run() }}>next</b>
+            <p id="n">{slow.data ?: "-"}{if (slow.loading) "..." else ""}</p>
+        </main>
+    )
+}
+` }));
+  const html = (await ask(s, '/')).text;
+  check(/id="sum">(<!--.*?-->)?0/.test(html) && html.includes('idle'), 'call: nothing yet on the server', html.slice(0, 900));
+  const p = await open(s, '/');
+  await p.until(() => p.text('#sum') === '3 success 200' && p.text('#wrong').endsWith('success'), 'call: the answers');
+  same([p.text('#tea'), p.text('#wrong')], ['Assam 7.0 true 1 b2, a1 none', 'nothing success'], 'call: they have their types, or are none');
+  check(p.errors.length > 0 && p.errors.every(e => /name is a string|name is string/.test(e)), 'call: the console says what didn\'t fit', p.errors);
+  await p.click('#map');
+  await p.until(() => p.text('#order').endsWith('200'), 'a map is sent');
+  same(p.text('#order'), '{name=Ada, stock={x=1}}200', 'call: a map as JSON');
+  await p.click('#class');
+  await p.until(() => p.text('#order').includes('Assam'), 'a data class is sent');
+  await p.click('#bad');
+  await p.until(() => p.text('#problems') !== '', 'the problems by field');
+  same([p.text('#problems'), p.text('#order').slice(-3)], ['name, stock', '422'], 'call: problems');
+  p.find('#slow').click();
+  p.find('#next').click();
+  await p.until(() => p.text('#n') === '2', 'the newer request');
+  await sleep(500);
+  same(p.text('#n'), '2', 'call: an older answer that comes later is forgotten');
+  p.close();
+  await s.stop();
+  await refused('call-prop', 'fun Show(c: LynCall<Int>): LynNode = <b>{c.data}</b>\n@Page("/")\nfun Index(): LynNode {\n  val a by call<Int>("/x")\n  return (<Show c={a} />)\n}\n', /Hand those on|can be asked only/, 'call: it can\'t be handed on whole');
+  await refused('call-run', '@Page("/")\nfun Index(): LynNode {\n  val a by call<Int>("/x")\n  a.run()\n  return (<b>{a.data}</b>)\n}\n', /handlers/, 'call: run() while the page is drawn');
+}
+
 /** 346: without a locale files and settings are UTF-8 all the same */
 async function plain() {
   const env = { LC_ALL: 'C', LANG: 'C' };
@@ -250,6 +321,7 @@ fun Index(): LynNode {
   await prod.stop();
 }
 
-const all = [guards, browser, lines, narrowed, plain, maps, long];
+const all = [guards, browser, lines, narrowed, calls, plain, maps, long];
 await Promise.all([0, 1].map(async () => { for (let f; (f = all.shift());) try { await f(); } catch (e) { check(false, f.name, String(e.stack || e)); } }));
+stopAll();
 done('lessons');

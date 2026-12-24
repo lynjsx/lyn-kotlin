@@ -56,8 +56,8 @@ doesn't know: the compiler says so.
 | A pair | `first`, `second`, `toList` |
 | A triple | `first`, `second`, `third` |
 | An exception | `message`, `localizedMessage` |
-| By themselves | `listOf`, `listOfNotNull`, `mutableListOf`, `arrayListOf`, `arrayOf`, `intArrayOf`, `emptyList`, `setOf`, `mutableSetOf`, `emptySet`, `mapOf`, `mutableMapOf`, `linkedMapOf`, `emptyMap`, `to`, `List`, `MutableList`, `abs`, `round`, `floor`, `ceil`, `truncate`, `sqrt`, `min`, `max`, `minOf`, `maxOf`, `coerceIn`, `coerceAtLeast`, `coerceAtMost`, `until`, `downTo`, `String`, `error`, `fail`, `fieldErrors` |
+| By themselves | `listOf`, `listOfNotNull`, `mutableListOf`, `arrayListOf`, `arrayOf`, `intArrayOf`, `emptyList`, `setOf`, `mutableSetOf`, `emptySet`, `mapOf`, `mutableMapOf`, `linkedMapOf`, `emptyMap`, `to`, `List`, `MutableList`, `abs`, `round`, `floor`, `ceil`, `truncate`, `sqrt`, `min`, `max`, `minOf`, `maxOf`, `coerceIn`, `coerceAtLeast`, `coerceAtMost`, `until`, `downTo`, `String`, `error`, `fail`, `urlEncode`, `fieldErrors` |
 | The event, in handlers | `target`, `currentTarget`, `type`, `key`, `code`, `ctrlKey`, `shiftKey`, `altKey`, `metaKey`, `clientX`, `clientY`, `preventDefault`, `stopPropagation`, `form`, `setDragData`, `dragData` |
-| `e.target`, in handlers | `value`, `checked`, `name`, `id`, `scrollTop`, `data`, `focus`, `reset` |
+| `e.target`, in handlers | `value`, `checked`, `name`, `id`, `scrollTop`, `file`, `files`, `data`, `focus`, `reset` |
 | `Browser`, in handlers | `confirm`, `alert`, `navigate`, `reload`, `log`, `focus`, `copy`, `load`, `save`, `forget`, `after` |
 <!-- /list -->

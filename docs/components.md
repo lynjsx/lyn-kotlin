@@ -125,6 +125,56 @@ fun Rate(): LynNode {
 
 The name of such a prop begins with `on`.
 
+## Asking an address
+
+`@Rpc` functions are the simple way to the server. For an address that is there anyway, and for an upload whose progress
+the page shows, there is `call()`.
+
+```kotlin
+// ui/api/files.lynk
+data class Saved(val name: String, val bytes: Int)
+
+@Route("/api/time")
+@Public
+fun time(zone: String = "UTC"): Map<String, String> = mapOf("zone" to zone, "now" to java.time.Instant.now().toString())
+
+@Route("/api/files", methods = ["POST"])
+@Public
+@RateLimit(20)
+fun saveFile(file: UploadedFile?): Saved {
+    if (file == null) fail(422, "Choose a file.")
+    file.validate(1_000_000, "text/plain")
+    return Saved(file.safeName(), file.bytes.size)
+}
+```
+
+```kotlin
+// ui/pages/upload.lynk
+import ui.api.Saved
+
+@Page("/upload")
+fun Upload(): LynNode {
+    var zone by state("UTC")
+    val time by call<Map<String, String>>("/api/time?zone=${urlEncode(zone)}")
+    val upload by call<Saved>("/api/files", method = "POST")
+    return (
+        <main>
+            <p id="time">{time.data?.get("zone") ?: "..."}</p>
+            <button onClick={{ zone = "Asia/Manila"; time.run() }}>Manila</button>
+            <input type="file" onChange={{ e -> e.target.file?.let { upload.run(it) } }} aria-label="File" />
+            {if (upload.loading) <progress value={upload.progress} max="100"></progress> else null}
+            {upload.data?.let { <p id="saved">{it.bytes} bytes are kept as {it.name}</p> }}
+            {upload.error?.let { <p id="error">{it}</p> }}
+        </main>
+    )
+}
+```
+
+A GET is asked as soon as the page is there, everything else when a handler calls `run()`. `run()` sends a map, a data class, a
+list or a file; a file arrives as the parameter `file`. The page follows `data`, `loading`, `status`, `progress`, `error`,
+`code` and `problems`, which has the messages of `validate()` by field. An answer that doesn't fit the type is no `data`,
+and the browser's console says why.
+
 ## State that components share
 
 `context()` is state with a name. Every component that asks for the name has the same value, also one in the layout and

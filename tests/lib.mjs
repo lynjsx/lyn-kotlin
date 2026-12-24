@@ -46,6 +46,9 @@ const running = new Set();
 process.on('exit', () => running.forEach(p => p.kill('SIGKILL')));
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(1));
 
+/** For a suite that goes on after a test that threw: its server would keep the suite from ending */
+export const stopAll = () => running.forEach(p => p.kill('SIGKILL'));
+
 const clean = env => {
   const e = { ...process.env, ...env };
   if (!env || !('APP_ENV' in env)) for (const k of ['APP_ENV', 'APP_KEY', 'APP_DEBUG', 'DATABASE_PATH']) if (!env || !(k in env)) delete e[k];
