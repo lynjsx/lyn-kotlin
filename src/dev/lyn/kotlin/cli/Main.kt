@@ -1,13 +1,34 @@
 package dev.lyn.kotlin.cli
-import dev.lyn.kotlin.compiler.KotlinCompiler
-import java.nio.file.Files
+
+import dev.lyn.cli.LynCli
+import dev.lyn.compiler.FileCompiler
 import java.nio.file.Path
+import kotlin.system.exitProcess
+
 fun main(args: Array<String>) {
-    if (args[0] == "compile") {
-        val p = Path.of(args[1])
-        try {
-            val cf = KotlinCompiler().compileOne(Files.readString(p), p.toString())
-            if ("--js" in args) cf.jsComponents().forEach { (k, v) -> println("// $k ${cf.meta()[k]?.modules()}\n$v") } else println(cf.hostCode())
-        } catch (e: dev.lyn.LynErrors.CompileError) { println(e.message); System.exit(1) }
+    val code = run(args.toList())
+    if (code != 0) exitProcess(code)
+}
+
+fun run(args: List<String>): Int {
+    val rest = args.drop(1)
+    return when (args.firstOrNull()) {
+        "compile" -> compile(rest)
+        else -> LynCli.run(args.toTypedArray(), System.out, System.err)
+    }
+}
+
+/** What a file becomes: the Kotlin that Kotlin's compiler gets, or with --js the browser's part. */
+private fun compile(args: List<String>): Int {
+    val file = args.firstOrNull { !it.startsWith("-") }
+    if (file == null) { System.err.println("Usage: lynk compile <file.lynk> [--js]"); return 1 }
+    try {
+        val out = FileCompiler.compileSource(java.nio.file.Files.readString(Path.of(file)), file, null)
+        if ("--js" in args) for ((name, code) in out.jsComponents()) println("// $name ${out.meta()[name]?.modules()}\n$code")
+        else println(out.hostCode())
+        return 0
+    } catch (e: RuntimeException) {
+        System.err.println(e.message)
+        return 1
     }
 }

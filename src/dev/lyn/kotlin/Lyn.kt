@@ -5,6 +5,7 @@ import dev.lyn.LynErrors.HttpError
 import dev.lyn.LynErrors.ValidationError
 import dev.lyn.LynProject
 import dev.lyn.http.LynRequest
+import dev.lyn.json.LynJson
 import dev.lyn.runtime.ComponentContext
 import dev.lyn.runtime.LiveHub
 import dev.lyn.runtime.LynBase
@@ -40,6 +41,13 @@ private typealias P = dev.lyn.runtime.Page
 /** An endpoint: the function answers at this address, with JSON for whatever it returns. */
 @Target(AnnotationTarget.FUNCTION)
 annotation class Route(val path: String, val methods: Array<String> = ["GET"])
+
+/**
+ * A function that only computes something, and that the browser may run too, in handlers and in markup that follows
+ * state: `@Shared fun price(cents: Int) = ...`. Everybody can read its code there.
+ */
+@Target(AnnotationTarget.FUNCTION, AnnotationTarget.PROPERTY)
+annotation class Shared
 
 /** The browser may call this function; who may is said by @Public, @Auth or @Permission. */
 @Target(AnnotationTarget.FUNCTION)
@@ -209,22 +217,42 @@ class LynScope(private val name: String) {
     /** Ends an interactive component: its root gets the marks, its state and what it reads go into the page. */
     fun _done(node: LynNode?, modules: String, shape: String): LynNode {
         val ctx = ComponentContext.current()
+        val shapes = if (shape == "*") null else KotlinValues.shape(shape)
+        if (inside) {
+            // In markup that the browser draws again: it takes over the state from here
+            if (state.isEmpty()) return node ?: LynNode("")
+            val mark = " data-pe-s=\"" + Base.esc(LynJson.stringify(state.mapValues { KotlinValues.wire(it.value, null) })) + "\""
+            val h = node?.html() ?: ""
+            return LynNode(if (node != null && node.isElement) marked(h, mark) else "<div$mark style=\"display:contents\">$h</div>", true)
+        }
         val id = ctx?.nextIslandId() ?: "i1"
         val marks = " data-pe-id=\"$id\" data-pe-comp=\"$name\""
         val html = node?.html() ?: ""
-        val out = if (node != null && node.isElement) {
-            var i = 1
-            while (i < html.length && html[i] != ' ' && html[i] != '>' && html[i] != '/') i++
-            html.substring(0, i) + marks + html.substring(i)
-        } else "<div$marks style=\"display:contents\">$html</div>"
-        val shapes = KotlinValues.shape(shape)
+        val out = if (node != null && node.isElement) marked(html, marks) else "<div$marks style=\"display:contents\">$html</div>"
         ctx?.registerIsland(id, name, state.mapValues { KotlinValues.wire(it.value, shapes) }, props.mapValues { KotlinValues.wire(it.value, shapes) }, live ?: emptyMap(),
             if (modules.isEmpty()) emptyList() else modules.split(','), emptyList())
         return LynNode(out, true)
     }
 
-    /** A whole component whose returns depend on its state. */
-    fun _whole(node: LynNode?): LynNode = LynNode("<!--pe:b:1-->" + (node?.html() ?: "") + "<!--/pe:b:1-->")
+    private val inside = drawn.get() > 0
+
+    private fun marked(html: String, marks: String): String {
+        var i = 1
+        while (i < html.length && html[i] != ' ' && html[i] != '>' && html[i] != '/') i++
+        return html.substring(0, i) + marks + html.substring(i)
+    }
+
+    /** From here on the browser draws the component by itself: its returns depend on its state. */
+    fun _begin() { drawn.set(drawn.get() + 1) }
+    fun _whole(slot: Int, node: LynNode?): LynNode {
+        drawn.set(drawn.get() - 1)
+        return if (inside) node ?: LynNode("") else LynNode("<!--pe:b:$slot-->" + (node?.html() ?: "") + "<!--/pe:b:$slot-->")
+    }
+
+    internal companion object {
+        /** How deep this thread is in markup that the browser draws again: no marks of the server's own in there. */
+        val drawn: ThreadLocal<Int> = ThreadLocal.withInitial { 0 }
+    }
 }
 
 /** Writes markup on the server. */
@@ -247,7 +275,9 @@ class LynHtml @PublishedApi internal constructor() {
         open = true
     }
 
-    fun _mark(el: Int) { sb.append(" data-pe-e=\"").append(el).append('"') }
+    private val plain = LynScope.drawn.get() > 0
+
+    fun _mark(el: Int) { if (!plain) sb.append(" data-pe-e=\"").append(el).append('"') }
 
     fun attr(name: String, value: Any?) {
         val tag = tags.last().lowercase()
@@ -295,11 +325,24 @@ class LynHtml @PublishedApi internal constructor() {
     fun source(text: String) { sb.append(text) }
     fun put(value: Any?) { if (depth == 0) other = true; if (!filled()) sb.append(Base.child(value)) }
 
-    fun _text(slot: Int, value: Any?) { if (depth == 0) other = true; sb.append("<!--pe:t:").append(slot).append("-->").append(Base.child(value)).append("<!--/pe:t:").append(slot).append("-->") }
-    fun _block(slot: Int, value: Any?) { if (depth == 0) other = true; sb.append("<!--pe:b:").append(slot).append("-->").append(Base.child(value)).append("<!--/pe:b:").append(slot).append("-->") }
+    fun _text(slot: Int, value: Any?) {
+        if (plain) { put(value); return }
+        if (depth == 0) other = true
+        sb.append("<!--pe:t:").append(slot).append("-->").append(Base.child(value)).append("<!--/pe:t:").append(slot).append("-->")
+    }
+    fun _from(slot: Int) {
+        if (depth == 0 && !plain) other = true
+        if (!plain) sb.append("<!--pe:b:").append(slot).append("-->")
+        LynScope.drawn.set(LynScope.drawn.get() + 1)
+    }
+    fun _to(slot: Int) {
+        LynScope.drawn.set(LynScope.drawn.get() - 1)
+        if (!plain) sb.append("<!--/pe:b:").append(slot).append("-->")
+    }
 
     fun comp(name: String, key: Any? = null, render: () -> LynNode?) {
-        val node = LynProject.guarded(name) { render() }
+        val level = LynScope.drawn.get()
+        val node = try { LynProject.guarded(name) { render() } } finally { LynScope.drawn.set(level) }
         if (depth == 0) { if (node.isElement) roots++ else other = true }
         sb.append(node.html())
     }

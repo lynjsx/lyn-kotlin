@@ -981,14 +981,14 @@ public final class LynApp {
         }
         if (rawArgs instanceof Map<?, ?>) {
             return invokeWithMiddleware(entry, req, activeUser,
-                () -> project.serverRegistry().invokeNamed(entry, (Map<String, Object>) rawArgs, activeUser, req.clientIp(), req));
+                () -> dev.lyn.runtime.HostValues.INSTANCE.toBrowser(project.serverRegistry().invokeNamed(entry, (Map<String, Object>) rawArgs, activeUser, req.clientIp(), req)));
         }
         if (rawArgs != null && !(rawArgs instanceof List<?>)) {
             throw badArgs();
         }
         List<Object> positional = rawArgs instanceof List<?> ? (List<Object>) rawArgs : Collections.<Object>emptyList();
         return invokeWithMiddleware(entry, req, activeUser,
-            () -> project.serverRegistry().invoke(fn, positional, activeUser, req.clientIp(), req));
+            () -> dev.lyn.runtime.HostValues.INSTANCE.toBrowser(project.serverRegistry().invoke(fn, positional, activeUser, req.clientIp(), req)));
     }
 
     private static HttpError badArgs() {

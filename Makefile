@@ -25,7 +25,7 @@ $(CURDIR)/build/kotlinc/lib/kotlin-compiler.jar: build/kotlinc.zip
 
 build/.server: $(JAVA_SOURCES)
 	rm -rf build/server && mkdir -p build/server
-	$(JAVAC) --release 17 -nowarn -Xlint:none -g -d build/server $(JAVA_SOURCES)
+	@$(JAVAC) --release 17 -nowarn -Xlint:none -g -d build/server $(JAVA_SOURCES)
 	touch $@
 
 build/.kotlin: build/.server $(KOTLIN_SOURCES) | $(KOTLIN_JAR)

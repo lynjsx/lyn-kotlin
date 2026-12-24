@@ -13,6 +13,9 @@ public interface HostValues {
     /** Something the JSON writer knows (a map, a list, text) for an object it doesn't; NOT_MINE when there is nothing. */
     Object toJson(Object value);
 
+    /** What a server function answers, for the browser code that called it. */
+    Object toBrowser(Object value);
+
     /** Calls a function with arguments by name; one that is left out has the default that the code gives it. */
     Object call(Method method, Object target, List<dev.lyn.compiler.Analyzer.Param> params, Map<String, Object> given, boolean strict) throws java.lang.reflect.InvocationTargetException;
 

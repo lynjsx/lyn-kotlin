@@ -206,7 +206,7 @@ public final class StudioActivity {
             Java8.writePrivate(file, LynJson.stringify(Java8.linkedMap("id", id, "mark", mark)));
             List<String> cmd = new ArrayList<>(Collections.singletonList(Paths.get(System.getProperty("java.home"), "bin", "java").toString()));
             cmd.addAll(jvmOptions(java.lang.management.ManagementFactory.getRuntimeMXBean().getInputArguments()));
-            cmd.addAll(Arrays.asList("-cp", System.getProperty("java.class.path"), "dev.lyn.cli.LynCli", "schedule:run", "--studio=" + file,
+            cmd.addAll(Arrays.asList("-cp", System.getProperty("java.class.path"), "dev.lyn.kotlin.cli.MainKt", "schedule:run", "--studio=" + file,
                 project.config().root.toString()));
             Process p = new ProcessBuilder(cmd).start();
             p.getOutputStream().close();

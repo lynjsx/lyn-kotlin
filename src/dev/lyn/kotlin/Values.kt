@@ -20,6 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
 class KotlinValues : HostValues {
     override fun coerce(raw: Any?, type: Type, name: String): Any? = fromWire(raw, type, name)
     override fun toJson(value: Any): Any? = json(value)
+    override fun toBrowser(value: Any?): Any? = wire(value, null)
 
     override fun call(method: Method, target: Any?, params: List<Param>, given: Map<String, Any?>, strict: Boolean): Any? {
         val types = method.genericParameterTypes
