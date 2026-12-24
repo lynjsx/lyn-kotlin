@@ -114,5 +114,31 @@ if (p.find('#all')) for (const [id, what] of all) same(see(id), first[id], what)
 same(p.errors, [], 'no errors in the browser');
 check(all.length < 40 || !Object.values(first).includes(null), 'the server drew them all');
 p.close();
+
+// The same functions inside a component, called by a handler: they may wait for the server and write state
+if (bodies.length) {
+  const own = BODIES.filter(([, result]) => result !== 'LynNode?');
+  const list = own.flatMap(([, , , calls], i) => calls.map(x => [i, x]));
+  const t = await serve(app('handlers', { 'ui/pages/index.lynk': `${extra.split('\n')[0]}
+${own.map(([type, result, body], i) => `fun server${i}(n: ${type}): ${result} { ${body.replaceAll('BODY', `server${i}`)} }`).join('\n')}
+@Rpc @Public fun echo(n: Int): Int = n
+@Page("/")
+fun Handlers(): LynNode {
+  var out by state(listOf<String>())
+  var seen by state(0)
+  val want = listOf<String>(${list.map(([i, x]) => `"\${server${i}(${x})}"`).join(', ')})
+${own.map(([type, result, body], i) => `  fun local${i}(n: ${type}): ${result} { seen = echo(seen + 1); ${body.replaceAll('BODY', `local${i}`)} }`).join('\n')}
+  return (<main><ul>{want.map { <li>{it}</li> }}</ul><button onClick={{ out = listOf<String>(${list.map(([i, x]) => `"\${local${i}(${x})}"`).join(', ')}) }}>{seen}</button><ol>{out.map { <li>{it}</li> }}</ol></main>)
+}
+` }));
+  const q = await open(t, '/');
+  await q.click('button');
+  await q.until(() => q.all('ol li').length || q.errors.length, 'the handler is done');
+  const texts = tag => q.all(`${tag} li`).map(e => e.textContent), want = texts('ul'), got = texts('ol');
+  list.forEach(([i, x], n) => same(got[n], want[n], `in a handler: ${own[i][2]}  with ${x}`));
+  same(q.errors, [], 'no errors in the handler');
+  q.close();
+  await t.stop();
+}
 await s.stop();
 done(`same (${all.length - bodies.length} expressions, ${bodies.length} calls of whole functions)`);

@@ -599,13 +599,22 @@ class Front(text: String, file: String, private val defaultPackage: String) {
     private fun shadows(c: Declared, from: Int, to: Int): String {
         if (c.states.isEmpty()) return ""
         val written = LinkedHashSet<String>()
+        val own = ArrayList<Pair<String, Int>>() // what the handler declares itself under a name of the state, and how deep
+        var depth = 0
+        var several = false // in val (a, b) = ...
         var prev: Token? = null
         var i = from
         while (true) {
             val t = try { lex.next(i) } catch (e: CompileError) { break } // (text of markup inside the handler)
             if (t.kind == Kind.END || t.pos >= to) break
             val name = t.text.trim('`')
-            if (t.kind == Kind.ID && name in c.states && !(prev != null && (prev.op(".") || prev.op("?.") || prev.op("::")))) {
+            val declares = prev != null && (prev.text == "val" || prev.text == "var")
+            if (t.op("{")) depth++
+            if (t.op("}")) { depth--; own.removeAll { it.second > depth } }
+            if (several && t.op(")")) several = false
+            if (declares && t.op("(")) several = true
+            if (t.kind == Kind.ID && name in c.states && (declares || several && prev?.op(":") != true)) own.add(name to depth)
+            else if (t.kind == Kind.ID && name in c.states && own.none { it.first == name } && !(prev != null && (prev.op(".") || prev.op("?.") || prev.op("::")))) {
                 val n = lex.next(t.end)
                 if ((n.kind == Kind.OP && n.text in ASSIGNS) || (prev != null && (prev.op("++") || prev.op("--")) && !t.afterNewline)) written.add(name)
             }

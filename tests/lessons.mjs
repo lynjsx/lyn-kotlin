@@ -136,6 +136,31 @@ fun Part(text: String): LynNode {
 }
 
 /** State whose type Kotlin narrows: null in one place, a value in another. Each handler changes it all the same */
+/** A handler may have variables of its own with the names of the state: those are changed then, not the state. */
+async function ownNames() {
+  const s = await serve(app('own-names', { 'ui/pages/index.lynk': `@Page("/")
+fun Index(): LynNode {
+    var count by state(1)
+    var text by state("a")
+    return (
+        <main>
+            <p>{count} {text}</p>
+            <button onClick={{ val count = 5; text = "own $count" }}>1</button>
+            <button onClick={{ var (count, more) = 7 to 8; count++; text = "pair $count $more" }}>2</button>
+            <button onClick={{ count++; if (count > 1) { var count = 40; count++; text = "inner $count" }; count++ }}>3</button>
+            <button onClick={{ listOf(3, 4).forEach { count -> text += count }; count = count * 2 }}>4</button>
+        </main>
+    )
+}
+` }));
+  const p = await open(s, '/');
+  const press = async n => { await p.click(p.all('button')[n]); return p.text('p'); };
+  same([await press(0), await press(1), await press(2), await press(3)], ['1 own 5', '1 pair 8 8', '3 inner 41', '6 inner 4134'], 'a handler\'s own variables with names of the state');
+  same(p.errors, [], 'without errors');
+  p.close();
+  await s.stop();
+}
+
 async function narrowed() {
   const s = await serve(app('narrowed', { 'ui/pages/index.lynk': `data class Box(val id: Int, val text: String)
 
@@ -321,7 +346,7 @@ fun Index(): LynNode {
   await prod.stop();
 }
 
-const all = [guards, browser, lines, narrowed, calls, plain, maps, long];
+const all = [guards, browser, lines, ownNames, narrowed, calls, plain, maps, long];
 await Promise.all([0, 1].map(async () => { for (let f; (f = all.shift());) try { await f(); } catch (e) { check(false, f.name, String(e.stack || e)); } }));
 stopAll();
 done('lessons');
