@@ -222,6 +222,17 @@ class Emit(private val script: Script) {
         return found
     }
 
+    /** The type of what is compared: Kotlin gives an ?: or an if in a compareBy only the type Comparable. */
+    private fun compared(e: IrExpression): org.jetbrains.kotlin.ir.types.IrType {
+        val x = strip(e)!!
+        val all = when (x) {
+            is IrWhen -> x.branches.map { compared(it.result) }
+            is IrBlock -> listOfNotNull((x.statements.lastOrNull() as? IrExpression)?.let(::compared))
+            else -> emptyList()
+        }
+        return all.firstOrNull { Types.name(it) != "kotlin.Comparable" && Types.name(it) != "kotlin.Nothing" } ?: x.type
+    }
+
     private fun constant(e: IrConst): String = when (val v = e.value) {
         null -> "null"
         is String -> js(v)
@@ -651,11 +662,11 @@ class Emit(private val script: Script) {
             "kotlin.text.format" -> no(e, "String.format() isn't in the browser part: format the value on the server, or use padStart() and roundToInt()")
             "kotlin.comparisons.naturalOrder" -> return comparator(Types.arg(e.type, 0) ?: no(e, "What is compared here isn't known"), e)
             "kotlin.comparisons.reverseOrder" -> return "((a, b) => (${comparator(Types.arg(e.type, 0) ?: no(e, "What is compared here isn't known"), e)})(b, a))"
-            "kotlin.comparisons.reversed" -> return "__kt.put(${ex(first!!, env)}, (f) => (a, b) => f(b, a))"
+            "kotlin.comparisons.reversed", "java.util.Comparator.reversed" -> return "__kt.put(${ex(first!!, env)}, (f) => (a, b) => f(b, a))"
             "kotlin.comparisons.compareBy", "kotlin.comparisons.compareByDescending", "kotlin.comparisons.thenBy", "kotlin.comparisons.thenByDescending" -> {
                 val then = name.contains(".then")
                 val keys = a.drop(if (then) 1 else 0).filterNotNull().flatMap { x -> (x as? IrVararg)?.elements?.map { it as IrExpression } ?: listOf(x) }.map { x ->
-                    val of = (((strip(x) as? IrFunctionExpression)?.function?.body as? IrBlockBody)?.statements?.lastOrNull() as? IrReturn)?.value?.let { strip(it)!!.type } ?: (x.type as? IrSimpleType)?.arguments?.lastOrNull()?.typeOrNull ?: no(x, "What is compared here isn't known")
+                    val of = (((strip(x) as? IrFunctionExpression)?.function?.body as? IrBlockBody)?.statements?.lastOrNull() as? IrReturn)?.value?.let(::compared) ?: (x.type as? IrSimpleType)?.arguments?.lastOrNull()?.typeOrNull ?: no(x, "What is compared here isn't known")
                     "__kt.key(${ex(x, env)}, ${comparator(of, x)}${if (name.endsWith("Descending")) ", true" else ""})"
                 }
                 return if (!then && keys.size == 1) keys[0] else "__kt.byAll(" + ((if (then) listOf(ex(first!!, env)) else emptyList()) + keys).joinToString(", ") + ")"

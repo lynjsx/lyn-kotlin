@@ -80,6 +80,21 @@ const called = async (s, fn, args, status, what, cookie) => {
   return r;
 };
 
+/** The panels that the example gives Lyn Admin: they answer somebody who may, nobody else, and tell no secrets */
+async function panels(s, count) {
+  const A = '/_lyn/admin/api/', headers = { 'X-Lyn-Admin': '1', 'Content-Type': 'application/json' };
+  const post = (what, body, cookie) => ask(s, A + what, { method: 'POST', headers, body: JSON.stringify(body), cookie });
+  const cookie = (await post('dev-login', { id: 1 })).cookie;
+  const { json } = await ask(s, A + 'schema', { headers, cookie });
+  const own = (json?.items || []).filter(p => p.discovery === 'attribute' && !['form', 'action'].includes(p.type));
+  check(own.length >= count, `${s.name}: ${count} panels in Lyn Admin`, JSON.stringify(json?.items?.map(p => [p.title, p.type, p.discovery])));
+  for (const p of own) {
+    const r = await post('invoke', { id: p.id, args: {} }, cookie);
+    check(r.status === 200 && r.json?.ok !== false && !/pbkdf2|password":"[^"*]/.test(r.text), `${s.name}: the panel ${p.title}`, `${r.status} ${r.text.slice(0, 300)}`);
+    same((await post('invoke', { id: p.id, args: {} }, 'none=1')).status, 401, `${s.name}: the panel ${p.title} for nobody`);
+  }
+}
+
 if (wanted('kanban')) {
   let s = await start('kanban');
   await pages(s, ['/', '/?project=API', ['/?project=NONE', 404], '/sprints', '/team', '/insights', '/jobs', '/login', ['/nowhere', 404]]);
@@ -153,6 +168,7 @@ if (wanted('kanban')) {
   await sp.click(sp.all('.sprint button').find(b => b.textContent === 'Finish'));
   await sp.until(() => sp.all('.pill-finished').length === 2, 'the sprint is finished');
   sp.close();
+  await panels(s, 4);
   await s.stop();
 
   s = await start('kanban', { env: PRODUCTION });

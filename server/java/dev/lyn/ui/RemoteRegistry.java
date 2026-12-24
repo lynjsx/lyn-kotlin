@@ -39,7 +39,7 @@ import java.util.regex.Pattern;
  * must compile before it is written.
  */
 public final class RemoteRegistry {
-    public static final String DEFAULT_REPO = "lynjsx/java-components";
+    public static final String DEFAULT_REPO = "lynjsx/kotlin-components";
     public static final String DEFAULT_BRANCH = "main";
     public static final String LOCK_FILE = "lyn-ui.lock.json";
     private static final String BUNDLE = ".lyn-ui.json";

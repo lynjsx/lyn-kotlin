@@ -29,7 +29,7 @@ object Options {
         "list" to Has(flags = setOf("--json")), "routes" to Has(flags = setOf("--json")),
         "compile" to Has(flags = setOf("--js")), "clear" to Has(),
         "migrate" to Has(setOf("--connection")), "migrate:status" to Has(setOf("--connection")), "migrate:rollback" to Has(setOf("--connection", "--step")),
-        "queue:work" to Has(setOf("--dir"), setOf("--once")), "schedule:run" to Has(), "schedule:work" to Has(),
+        "queue:work" to Has(setOf("--dir"), setOf("--once")), "schedule:run" to Has(setOf("--studio")), "schedule:work" to Has(),
         "split:plan" to Has(flags = setOf("--json")),
         "ui:list" to Has(), "ui:add" to Has(setOf("--branch"), setOf("--all", "--force"), 2), "ui:crud" to Has(setOf("--fields"), setOf("--virtual", "--auth", "--force"), 2),
         "ui:export" to Has(setOf("--out")), "ui:install" to Has(flags = setOf("--force"), names = 2),

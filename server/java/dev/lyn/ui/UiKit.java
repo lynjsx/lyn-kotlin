@@ -36,7 +36,7 @@ public final class UiKit {
     public static final String SCHEMA = "lyn-ui/v1";
     /** The language field of a lyn-kotlin bundle (Lyn for PHP bundles have none). */
     public static final String LANGUAGE = "lynk";
-    private static final String RESOURCE_DIR = "/dev/lyn/ui/components/";
+    private static final String RESOURCE_DIR = "/dev/lyn/ui/";
 
     private UiKit() {}
 
@@ -258,33 +258,14 @@ public final class UiKit {
         return Character.toUpperCase(clean.charAt(0)) + clean.substring(1);
     }
 
-    /** Reads a built-in component from the classpath (the JAR), or from the source tree when running from it. */
-    static String readBuiltIn(String name) {
-        try (InputStream in = UiKit.class.getResourceAsStream(RESOURCE_DIR + name + ".lynk")) {
+    /** Reads a built-in component. */
+    static String readBuiltIn(String name) { return resource("components/" + name + ".lynk"); }
+
+    static String resource(String name) {
+        try (InputStream in = UiKit.class.getResourceAsStream(RESOURCE_DIR + name)) {
             if (in != null) return new String(Java8.readAllBytes(in), StandardCharsets.UTF_8);
         } catch (IOException ignored) {}
-        for (Path dir : sourceDirs()) {
-            Path p = dir.resolve(name + ".lynk");
-            if (Files.isRegularFile(p)) return read(p);
-        }
-        throw new IllegalStateException("Built-in component " + name + " is missing from this lyn-kotlin build");
-    }
-
-    private static List<Path> sourceDirs() {
-        String rel = "src/main/resources" + RESOURCE_DIR;
-        List<Path> out = new ArrayList<>();
-        out.add(Paths.get(rel).toAbsolutePath().normalize());
-        String home = System.getenv("LYN_KOTLIN_HOME");
-        if (home != null && !home.trim().isEmpty()) out.add(Paths.get(home, rel));
-        try {
-            Path loc = Paths.get(UiKit.class.getProtectionDomain().getCodeSource().getLocation().toURI());
-            Path cur = Files.isDirectory(loc) ? loc : loc.getParent();
-            for (int i = 0; i < 5 && cur != null; i++) {
-                out.add(cur.resolve(rel));
-                cur = cur.getParent();
-            }
-        } catch (Exception ignored) {}
-        return out;
+        throw new IllegalStateException(name + " is missing from this lyn-kotlin build");
     }
 
     private static String read(Path p) {

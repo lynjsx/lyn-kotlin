@@ -65,7 +65,7 @@ object Build {
         }
     }
 
-    private fun wanted(name: String) = !name.startsWith("dev/lyn/kotlin/compiler/") && !name.startsWith("starters/") && !name.startsWith("dev/lyn/ui/components/") && name != "META-INF/MANIFEST.MF" && !name.endsWith(".kotlin_module") &&
+    private fun wanted(name: String) = !name.startsWith("dev/lyn/kotlin/compiler/") && !name.startsWith("starters/") && !name.startsWith("dev/lyn/ui/components/") && name != "dev/lyn/ui/crud.lynk" && name != "META-INF/MANIFEST.MF" && !name.endsWith(".kotlin_module") &&
         !name.startsWith("META-INF/services/dev.lyn.compiler.") && !name.startsWith("META-INF/services/org.jetbrains.kotlin.") && !name.startsWith("META-INF/versions/") && !name.startsWith("META-INF/maven/")
 
     private fun jarOf(c: Class<*>): File = File(c.protectionDomain.codeSource.location.toURI())

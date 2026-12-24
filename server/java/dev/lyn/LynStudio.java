@@ -707,6 +707,7 @@ public final class LynStudio {
     private static Map<String, Object> queue() {
         LynQueue.Manager q = LynQueue.manager();
         List<Map<String, Object>> failed = readable(q.failedList(50));
+        for (Map<String, Object> j : failed) j.remove("jobId"); // (the contract has the id only)
         for (Map<String, Object> j : failed) j.put("payload", LynJson.stringify(j.get("payload"))); // the page shows a failed job's as text
         return Java8.linkedMap("connected", true, "initialized", true, "stats", q.counts(), "jobs", readable(q.openJobs(50)),
             "failed", failed, "progress", readable(q.recentProgress(25)));

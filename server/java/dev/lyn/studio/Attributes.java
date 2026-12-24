@@ -44,12 +44,12 @@ public final class Attributes {
         return false;
     }
 
-    /** {@code saveTask(String title, int priority)}. */
+    /** {@code saveTask(title: String, priority: Int)}. */
     public static String signature(String name, List<Param> params) {
         StringBuilder out = new StringBuilder(name).append('(');
         for (Param p : params) {
             if (out.charAt(out.length() - 1) != '(') out.append(", ");
-            out.append(p.type()).append(' ').append(p.name());
+            out.append(p.name()).append(": ").append(p.type());
         }
         return out.append(')').toString();
     }
