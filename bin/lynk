@@ -17,5 +17,12 @@ if [ ! -f "$KOTLIN/lib/kotlin-compiler.jar" ]; then
   exit 1
 fi
 if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then JAVA="$JAVA_HOME/bin/java"; else JAVA=java; fi
-exec "$JAVA" ${LYNK_JAVA_OPTS:--Xmx1024m} -XX:+UseSerialGC -XX:TieredStopAtLevel=4 -Dlynk.home="$HOME_DIR" \
+# Java 23 and newer warn on each start of what Kotlin's compiler uses inside. Older ones don't know the option
+QUIET=--sun-misc-unsafe-memory-access=allow
+case "$(sed -n 's/^JAVA_VERSION="\([0-9]*\).*/\1/p' "${JAVA_HOME:-/nowhere}/release" 2>/dev/null)" in
+  17|18|19|2[012]) QUIET= ;;
+  2[3-9]|[3-9][0-9]) ;;
+  *) "$JAVA" $QUIET -version >/dev/null 2>&1 || QUIET= ;;
+esac
+exec "$JAVA" $QUIET ${LYNK_JAVA_OPTS:--Xmx1024m} -XX:+UseSerialGC -XX:TieredStopAtLevel=4 -Dlynk.home="$HOME_DIR" \
   -cp "$HOME_DIR/build/lynk.jar:$KOTLIN/lib/kotlin-stdlib.jar:$KOTLIN/lib/kotlin-compiler.jar${LYNK_CLASSPATH:+:$LYNK_CLASSPATH}" dev.lyn.kotlin.cli.MainKt "$@"

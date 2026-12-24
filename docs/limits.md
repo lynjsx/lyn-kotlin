@@ -10,6 +10,7 @@ What is missing or different in 0.1.0.
   classes of your own that aren't `data class` or `enum class` aren't there.
 - `call()` asks this site or others by HTTP; its answers are texts, numbers, lists, maps and data classes. A Promise of a
   script of your own can't be waited for.
+- A function inside a `@Shared` function isn't there: put it at the top of the file, with `@Shared` too.
 - A `@Shared` function and a component's body can't start a server call: only handlers can.
 
 ## Elsewhere

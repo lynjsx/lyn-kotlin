@@ -28,6 +28,38 @@ const MARKUP = [
   '<ul>{list.mapIndexed { i, x -> <li class={"n$i"}>{x}{if (i == 0) <b>first</b> else null}</li> }}</ul>', '<table><tbody>{rows.map { r -> <tr key={r.id}><td>{r.id}</td><td>{r.name}</td><td>{r.price}</td></tr> }}</tbody></table>', '<p>{if (n == 7) <b>a</b> else <i>b</i>}</p>', '<p>a{null}b{""}c{false}{true}</p>', '<p>&amp; &lt; &copy; “x” it\'s // fine</p>', '<><b>1</b><i>2</i></>', '<p style={"width:" + n + "px"}>w</p>', '<p style={mapOf("width" to "${n}px", "backgroundColor" to "red")}>w</p>', '<p class={listOf("a", if (n == 7) "b" else null)}>w</p>', '<p class={mapOf("on" to (n == 7), "off" to (n == 8))}>w</p>',
   '<select value={pick}><option value="a">A</option><option value="b">B</option></select>', '<p data-n={n} aria-hidden={n == 7}>d</p>', '<textarea value={text}></textarea>', '<textarea>{text}</textarea>', '<p>{server}</p>', '<Tag n={n} label={text}><i>in</i></Tag>', '<Tag n={3} label="static" />', '<Tag n={n} />', '<p tabindex={0} lang="en">z</p>', '<p>{if (n > 5) <span>{list.map { x -> <b>{x + n}</b> }}</span> else null}</p>', '<svg viewBox="0 0 10 10"><circle cx={n} cy="5" r="2" /></svg>', '<p>{list}</p>', '<p>{listOf(<b>1</b>, <i>2</i>)}</p>', '<br />', '<circle r={dec / 1000000} />', '<p title={"${1e21}"} data-x={0.00001}>t</p>', '<details open={n == 7}><summary>s</summary>t</details>', '<p>{when (n) { 7 -> <b>seven</b>; else -> <i>other</i> }}</p>', '<p>{dec}</p>', '<p data-d={dec} data-w={3.0}>x</p>', '<p>{listOf(1.0, 2.5)}</p>', '<p>{mood}</p>', '<p>{c}</p>', '<p>{none}</p>', '<p>{some?.let { <b>{it}</b> }}</p>', '<p>{map.map { (k, v) -> <b title={k}>{v}</b> }}</p>', '<p>{for_(n)}</p>', '<div html={rawHtml("<b>raw</b>")}></div>', '<p>{rawHtml("<b>raw</b>")}</p>', '<p>{if (n == 7) "text" else <b>node</b>}</p>', '<p>{run { val x = n * 2; <b>{x}</b> }}</p>', '<p>{badge(n)}</p>', '<Outer n={n}><b>{n}</b></Outer>',
 ];
+/** Whole functions: [parameter's type, result's type, the body, what it is called with] */
+const BODIES = [
+  ['Int', 'Int?', 'if (n < 0 || n > 5) return null; return n * 2', ['-1', '3', '9']],
+  ['Int', 'Int?', 'if (n > 2) { if (n > 4) return null; return 1 } else if (n == 0) return null; return n', ['0', '1', '3', '5']],
+  ['Int', 'String?', 'return when (n) { 1 -> null; 2 -> "two"; else -> { val x = n * 3; if (x > 20) null else "$x" } }', ['1', '2', '3', '8']],
+  ['String', 'Int?', 'return try { n.toInt() } catch (e: NumberFormatException) { null }', ['"4"', '"x"']],
+  ['String', 'String', 'val x = try { n.toInt() } catch (e: Exception) { null }; return if (x == null) "none" else "${x + 1}"', ['"4"', '"x"']],
+  ['String', 'Int?', 'try { return n.toInt() } catch (e: NumberFormatException) { return null }', ['"4"', '"x"']],
+  ['String', 'String', 'var s = ""; try { s += "a"; if (n == "x") throw IllegalStateException("no"); s += "b" } catch (e: IllegalStateException) { s += e.message } finally { s += "f" }; return s', ['"x"', '"y"']],
+  ['String?', 'Int?', 'val x = n ?: return null; return x.length', ['null', '"four"']],
+  ['String?', 'String', 'val x = n ?: return "none"; return x + x', ['null', '"a"']],
+  ['List<String?>', 'List<String>', 'val out = mutableListOf<String>(); for (x in n) { val y = x ?: continue; if (y == "stop") break; out.add(y) }; return out', ['listOf("a", null, "b", "stop", "c")', 'listOf<String?>()']],
+  ['List<Int>', 'Int?', 'for (x in n) if (x > 2) return x; return null', ['listOf(1, 2, 3, 4)', 'listOf(1)']],
+  ['List<Int>', 'Int', 'var t = 0; n.forEach { if (it == 2) return@forEach; t += it }; return t', ['listOf(1, 2, 3)']],
+  ['List<Int>', 'List<Int?>', 'return n.map { if (it == 2) return@map null; val d = it * 2; d }', ['listOf(1, 2, 3)']],
+  ['List<Int>', 'List<Int>', 'return n.mapNotNull { x -> if (x % 2 == 0) null else { val y = x + 1; if (y > 5) null else y } }', ['listOf(1, 2, 3, 5, 7)']],
+  ['Int', 'String', 'var s = ""; a@ for (i in 1..3) { for (j in 1..3) { if (j == n) continue@a; if (i == 3) break@a; s += "$i$j " } }; return s', ['1', '2', '4']],
+  ['Int', 'Int', 'var i = n; var s = 0; do { i--; if (i == 3) continue; s += i } while (i > 0); return s', ['5', '1']],
+  ['Int', 'String', 'var x: String? = "a"; if (n > 1) x = null; val y = x?.length; return "$x $y"', ['1', '2']],
+  ['Int', 'String', 'val x: String?; if (n > 1) { x = null } else { x = "b" }; return x ?: "null"', ['1', '2']],
+  ['Any?', 'String?', 'if (n !is String) return null; return n.uppercase()', ['null', '"abc"', '4']],
+  ['Int', 'Int', 'val s = above(n); return s?.let { if (it > 3) null else it } ?: -1', ['1', '5', '0']],
+  ['Int', 'String', 'var a = 0; val x = n > 1 && run { a++; a > 0 } || run { a++; a > 5 }; return "$x $a"', ['1', '2']],
+  ['Int', 'String', 'val (a, b) = if (n > 1) 1 to null else null to 2; return "$a $b"', ['1', '2']],
+  ['Int', 'List<Int?>', 'val x = run { if (n > 1) return@run null; n + 1 }; return listOf(x, n)', ['1', '2']],
+  ['Int', 'Int', 'if (n == 0) return 1; return n * BODY(n - 1)', ['0', '5', '13']],
+  ['Int', 'List<Int?>?', 'if (n == 1) return null else if (n == 2) { return listOf(2) } else { return listOf<Int?>(null, n) }', ['1', '2', '3']],
+  ['Int', 'Int?', 'val r = if (n > 1) { val q = n * n; if (q > 10) null else q } else null; return r', ['1', '2', '4']],
+  ['Any?', 'Int?', 'return when (n) { null -> null; is String -> n.length; is Boolean -> 1; else -> -1 }', ['null', '"abc"', 'listOf(1, 2)', 'true']],
+  ['Int', 'LynNode?', 'if (n > 1) return null; val x = n + 1; return <b>{x}</b>', ['1', '2']],
+  ['Int', 'Unit', 'var x = n; if (n > 1) return; x++', ['1', '2']],
+];
 const PAGE = (body, extra = '') => `
 import kotlin.math.*
 
@@ -47,6 +79,7 @@ const val MIN = Int.MIN_VALUE
 fun Tag(n: Int, label: String = "none", children: LynNode? = null): LynNode = <p class="tag">{label} {n * 2}{children}</p>
 fun Outer(n: Int, children: LynNode): LynNode { var open by state(true); return (<section onClick={{ open = !open }}>{if (open) children else null}{n}</section>) }
 
+${extra}
 @Page("/")
 fun Same(): LynNode {
   var show by state(true)
@@ -65,8 +98,10 @@ ${body}
 `;
 const only = process.argv[2];
 const texts = TEXT.filter(e => !only || e.includes(only)), markup = MARKUP.filter(e => !only || e.includes(only));
-const all = [...texts.map((e, i) => [`t${i}`, e, `<p>{${e}}</p>`]), ...markup.map((e, i) => [`m${i}`, e, e])];
-const s = await serve(app('same', { 'ui/pages/index.lynk': PAGE(all.map(([id, , code]) => `<div id="${id}">${code}</div>`).join('\n')) }));
+const bodies = BODIES.flatMap(([, result, body, calls], i) => calls.filter(() => !only || body.includes(only)).map((x, j) => [`b${i}_${j}`, `${body}  with ${x}`, result === "LynNode?" ? `<p>{body${i}(if (show) ${x} else ${x})}</p>` : `<p>{"\${body${i}(if (show) ${x} else ${x})}"}</p>`]));
+const extra = '@Shared fun above(n: Int): Int? = if (n > 0) n else null\n' + BODIES.map(([type, result, body], i) => `@Shared fun body${i}(n: ${type}): ${result} { ${body.replaceAll('BODY', `body${i}`)} }`).join('\n');
+const all = [...texts.map((e, i) => [`t${i}`, e, `<p>{${e}}</p>`]), ...markup.map((e, i) => [`m${i}`, e, e]), ...bodies];
+const s = await serve(app('same', { 'ui/pages/index.lynk': PAGE(all.map(([id, , code]) => `<div id="${id}">${code}</div>`).join('\n'), extra) }));
 const p = await open(s, '/');
 same(p.status, 200, 'the page is there') || console.log(p.html.slice(0, 3000));
 const see = id => { const e = p.find(`#${id}`); return e ? p.bare(e) : null; };
@@ -80,4 +115,4 @@ same(p.errors, [], 'no errors in the browser');
 check(all.length < 40 || !Object.values(first).includes(null), 'the server drew them all');
 p.close();
 await s.stop();
-done(`same (${all.length} expressions)`);
+done(`same (${all.length - bodies.length} expressions, ${bodies.length} calls of whole functions)`);

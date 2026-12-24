@@ -22,6 +22,9 @@ object Types {
     private val TEXTS = setOf("java.time.LocalDate", "java.time.LocalDateTime", "java.time.LocalTime", "java.time.Instant", "java.time.ZonedDateTime", "java.time.OffsetDateTime", "java.time.Duration", "java.util.UUID", "java.math.BigDecimal", "java.math.BigInteger")
 
     /** The letter of {@link Table} for a type: what the browser has for its values. ? for none. */
+    /** An expression of this type never has a value: it throws or leaves. `null` has the type Nothing?, and is a value. */
+    fun never(t: IrType): Boolean = kind(t) == 'N' && !nullable(t)
+
     fun kind(t: IrType): Char {
         val n = name(t)
         return when {

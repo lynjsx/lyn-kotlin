@@ -500,7 +500,7 @@ class Emit(private val script: Script) {
                 if (f!!.target == null) while (f != null && f.target == null) f = f.up
                 if (env.frame.target == null || f?.target != s.returnTargetSymbol) no(s, "This `return` leaves a function inside another one, which JavaScript has no way to say: use if and else, or a for loop")
                 if (Types.kind(s.value.type) == 'U') return effect(s.value, env) + " ${m}return;"
-                if (Types.kind(s.value.type) == 'N') return statement(s.value, env)
+                if (Types.never(s.value.type)) return statement(s.value, env)
                 return statement(s.value, env, Sink.RETURN)
             }
             is IrWhen -> if (s.origin != IrStatementOrigin.ANDAND && s.origin != IrStatementOrigin.OROR && (sink == Sink.DROP && into == null || needsStatements(s) || jumps(s))) {
@@ -561,7 +561,7 @@ class Emit(private val script: Script) {
             is IrClass -> no(s, "A class inside a handler or markup is only the server's: declare it at the top of the file")
         }
         val e = s as? IrExpression ?: no(s, "This can't be in the browser part")
-        if (Types.kind(e.type) == 'N') return " $m${ex(e, env)};"
+        if (Types.never(e.type)) return " $m${ex(e, env)};"
         return out(ex(e, env))
     }
 
@@ -577,7 +577,7 @@ class Emit(private val script: Script) {
     private fun behind(s: IrStatement, env: Env): List<IrExpression?> {
         val w = strip(s as? IrExpression) as? IrWhen ?: return emptyList()
         if (env.captures == null || w.origin == IrStatementOrigin.ANDAND || w.origin == IrStatementOrigin.OROR) return emptyList()
-        fun leaves(e: IrExpression) = Types.kind(e.type) == 'N' || (e as? IrContainerExpression)?.statements?.lastOrNull().let { it is IrReturn || it is IrThrow || it is IrBreakContinue } || e is IrReturn
+        fun leaves(e: IrExpression) = Types.never(e.type) || (e as? IrContainerExpression)?.statements?.lastOrNull().let { it is IrReturn || it is IrThrow || it is IrBreakContinue } || e is IrReturn
         val out = ArrayList<IrExpression?>()
         if (w.branches.size == 2 && always(w.branches[1].condition) && leaves(w.branches[1].result) && !leaves(w.branches[0].result)) out.add(env.whole.guard(w.branches[0].condition, true, env))
         for (b in w.branches) if (!always(b.condition) && leaves(b.result)) out.add(env.whole.guard(b.condition, false, env)) else break
@@ -631,6 +631,7 @@ class Emit(private val script: Script) {
 
     private fun serverOnly(f: IrFunction): String {
         val n = plain(f)
+        if (f is IrSimpleFunction && f.parent is IrFunction) return "$n() is inside another function: put it at the top of the file and mark it @Shared"
         return if (f is IrSimpleFunction && f.fileOrNull != null) "$n() is a function of the server. Call it for a value before the markup, make it @Rpc and call it in a handler, or, if it only computes something and may be read by everybody, mark it @Shared"
         else "`$n` isn't among the functions of Kotlin's library that the browser part has. Compute the value on the server (a val that isn't built from state, or an @Rpc function)"
     }
