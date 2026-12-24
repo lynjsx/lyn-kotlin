@@ -1101,8 +1101,9 @@ public final class LynApp {
         });
 
         traceContext(req, ctx);
-        if (res instanceof LynResponse) return (LynResponse) res;
-        return LynResponse.json(res);
+        if (!(res instanceof LynResponse)) return withPageHeaders(LynResponse.json(res, Page.snapshot().status));
+        Page.snapshot().headers.forEach(((LynResponse) res).headers::putIfAbsent); // its own win
+        return (LynResponse) res;
     }
 
     /** A file behind a LynStorage.signedUrl link: 403 when the signature is wrong or expired, 404 when gone. */

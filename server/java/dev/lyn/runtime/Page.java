@@ -6,6 +6,8 @@ import java.util.*;
 public final class Page {
     public static final class State {
         public String title;
+        /** Somebody set the title; and what is around that can't change it any more. */
+        private boolean titled, titleKept;
         public final List<String> head = new ArrayList<>();
         public int status = 200;
         public final Map<String, String> headers = new LinkedHashMap<>();
@@ -47,9 +49,13 @@ public final class Page {
     public static State snapshot() { return CURRENT.get(); }
 
     public static String title(String value) {
-        if (value != null) CURRENT.get().title = value;
-        return CURRENT.get().title;
+        State st = CURRENT.get();
+        if (value != null && !st.titleKept) { st.title = value; st.titled = true; }
+        return st.title;
     }
+
+    /** The page is drawn before the layouts around it: a title that it has set wins over theirs. */
+    public static void keepTitle() { State st = CURRENT.get(); st.titleKept = st.titled; }
 
     public static String title() { return CURRENT.get().title; }
 

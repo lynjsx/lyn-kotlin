@@ -13,6 +13,12 @@ import dev.lyn.runtime.LiveHub
 import dev.lyn.runtime.LynBase
 import dev.lyn.runtime.LynNode
 
+/** What .env and the system's environment say; the system wins. */
+object Env {
+    fun get(name: String): String? = dev.lyn.env.LynEnv.get(name)
+    fun get(name: String, otherwise: String): String = dev.lyn.env.LynEnv.get(name) ?: otherwise
+}
+
 /** The version of Lyn Kotlin. */
 val LYN_VERSION: String get() = LynConfig.VERSION
 

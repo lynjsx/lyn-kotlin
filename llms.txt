@@ -1,0 +1,36 @@
+# Lyn Kotlin (.lynk)
+
+> The Kotlin port of Lyn: components with markup and state in Kotlin, drawn on the server, live in the browser. Version 0.1.0, incubating: early, not security-reviewed, may change. Kotlin 2.5.0 is built in; needs a JDK 17 or newer.
+
+## Files and commands
+- `ui/**/*.lynk` or `.lkot` (the same), pages in `ui/pages` (`tasks/[id].lynk` is `/tasks/7`, `layout.lynk`, `not_found.lynk`), Kotlin in `app/`, start-up code in `app/AppSetup.kt` (`fun configure(app: LynApp)`), settings in `lyn.json`, migrations in `database/migrations`
+- `lynk new|dev|serve|check|build|list|compile|make:page|make:component|make:endpoint|make:migration|make:job|make:middleware|migrate|migrate:rollback|migrate:status|queue:work|schedule:run|schedule:work|ui:list|ui:add|ui:crud|lsp`
+
+## Annotations
+- `@Page("/jobs/{id}")` on a component that says its address itself
+- `@Route("/api/items", methods = ["POST"])`: an endpoint; what it returns becomes JSON; a parameter `req: LynRequest` is the request
+- `@Rpc`: callable from handlers. An endpoint and an `@Rpc` function need one of `@Public`, `@Auth`, `@Auth("ability")`, `@Permission("key")`, or it is a compile error
+- `@RateLimit(10, per = 60)`, `@Middleware("name")`, `@Admin(group = "Shop", type = Admin.TABLE, title = "Orders")`
+- `@Shared` on a function or a top-level `val`: it may run in the browser, so everybody can read it
+
+## Rules that are easy to get wrong
+- A component is a function with a capital letter that returns `LynNode` (or `LynNode?` when it has `return null`)
+- Only `var x by state(...)`, `by context("name", ...)` and `val x by live("channel", rpcCall())` are reactive, and values computed from them. Assigning to them outside a handler is an error
+- Markup stands in `return ( ... )` or `= ( ... )`. Conditions: `{if (a) <b>x</b> else null}`; lists: `{items.map { <li key={it.id}>{it.name}</li> }}`
+- Handlers have two pairs of braces: `onClick={{ n++ }}`, `onInput={{ e -> text = e.target.value }}`, `onSubmit={{ save() }}`
+- Lists are replaced, not changed: `items = items + x`
+- Quoted attributes are Kotlin templates: `class="card ${if (open) "open" else ""}"`. `style` is CSS text
+- A handler waits for an `@Rpc` function by itself; what it refuses is an exception: `e.message`, `fieldErrors(e)`
+- What the browser part doesn't know of Kotlin's library is a compile error: compute it on the server
+- After signing in or out: `Browser.navigate("/", reload = true)`
+
+## Server
+- `fail(422, "text")`, `validate(data, mapOf("email" to "required|email|max:120"))`
+- `Db.query(sql, values...)`, `Db.first`, `Db.run`, `Db.insert(table, "a" to 1)`, `Db.update(table, id, "a" to 2)`, `Db.delete`, `Db.transaction { }`; a row has `text("name")`, `int("id")`, `bool("done")`
+- `Auth.attempt(email, password)`, `Auth.signIn(user)`, `Auth.signOut()`, `Auth.user()`, `Auth.can("ability")`, `Auth.gate("ability") { user -> }`, `Auth.hashPassword(text)`; `app.use(LynApp.sessionMiddleware(null))` in `configure`
+- `Page.title`, `Page.head`, `Page.query("q")`, `Page.redirect("/path")`, `Page.status(404)`
+- `LynResponse.json(value, 201)`, `LynResponse.text(text, 200)`
+- `liveNotify("channel")`, `LynCache.remember(key, seconds) { }`, `LynQueue.define(name) { payload, job -> }`, `LynQueue.dispatch(name, mapOf(...))`, `LynSchedule.dailyAt(name, "04:10") { }`, `LynMail.deliver(to, subject, html, text)`, `LynStorage.disk("local")`, `Env.get("NAME")`
+
+## Guides
+- [All guides](docs/README.md), [what works in the browser](docs/browser-stdlib.md), [what is missing](docs/limits.md), [what an app has to do for its security](docs/security.md)

@@ -3,11 +3,12 @@
 Web apps in Kotlin: components with markup, state in the browser and functions on the server, in one `.lynk` file.
 There is no JavaScript to write and no Node.js to install.
 
-**In development.** There is no release yet. It has not been reviewed for security, and anything may change. Don't put it
-on the internet with data that matters. It is a port of [Lyn](https://lynjsx.com), and its server part is the one of
-[Lyn Java](https://github.com/lynjsx/lyn-java) 0.8.0.
+**0.1.0, incubating: early, not security-reviewed, may change.** Don't put it on the internet with data that matters. It
+is a port of [Lyn](https://lynjsx.com), it needs a JDK 17 or newer, and it brings Kotlin 2.5.0. Its server part is the one
+of [Lyn Java](https://github.com/lynjsx/lyn-java) 0.8.0.
 
 ```kotlin
+// ui/pages/index.lynk
 data class Item(val id: Int, val name: String)
 
 val items = listOf(Item(1, "Balcony"), Item(2, "Front row"))
@@ -81,16 +82,13 @@ Files may end in `.lkot` instead of `.lynk`; it is the same language.
 
 ## What works and what is missing
 
-Works and is tested: state, handlers, reactive markup, lists with keys, forms, context, server functions, file routes and
-layouts, sign-in, migrations, the queue, the schedule, hot reloading, and the commands above.
+Works and is tested: state, handlers, reactive markup, lists with keys, forms, context, live pages, server functions, file
+routes and layouts, sign-in, migrations, the queue, the schedule, hot reloading, Studio, Lyn Admin, ready-made components,
+the language server, and the commands above.
 
-Not there yet:
+Missing: source maps, `call()`, a VS Code extension, Windows. [Limits](docs/limits.md) has the whole list.
 
-- Studio and Lyn Admin run, but some of their texts and samples still speak of Java.
-- The ready-made components (`lynk ui:add`, `lynk ui:crud`) aren't ported.
-- The language server for editors (`lynk lsp`) and source maps.
-- Documentation beyond this page, and the larger examples.
-- Windows.
+The [guides](docs/README.md) explain the rest, and [llms.txt](llms.txt) is a short version for coding assistants.
 
 ## Working on it
 
@@ -99,10 +97,10 @@ The tests open the pages in jsdom, so they need Node.js 22 or newer:
 ```sh
 npm ci
 make test        # all of them
-make test-core   # one suite: core, same, secrets, language, cli or demos
+make test-core   # one suite: core, same, secrets, language, studio, lsp, docs, cli or demos
 ```
 
-The compiler is in `src/`, the server part in `server/`, and what pages load in `runtime/`.
+The compiler is in `src/`, the server part in `server/` ([what it is](server/README.md)), and what pages load in `runtime/`.
 
 ## License
 

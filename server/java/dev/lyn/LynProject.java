@@ -1186,10 +1186,12 @@ public final class LynProject {
                 while (refused < layouts.size() && mayRender(layouts.get(refused))) refused++;
                 boolean all = refused == layouts.size();
                 String body = all ? renderActiveComponent(route.comp(), props).html() : "";
+                Page.keepTitle();
                 for (int i = all ? layouts.size() - 1 : refused; i >= 0; i--) {
                     String lname = layouts.get(i);
                     LynNode slot = new LynNode("<lyn-slot data-pe-slot=\"" + lname + "\">" + body + "</lyn-slot>");
                     body = renderActiveComponent(lname, Java8.<String, Object>mapOf("children", slot)).html();
+                    Page.keepTitle();
                 }
                 return body;
             });

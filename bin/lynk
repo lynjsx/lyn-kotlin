@@ -18,4 +18,4 @@ if [ ! -f "$KOTLIN/lib/kotlin-compiler.jar" ]; then
 fi
 if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then JAVA="$JAVA_HOME/bin/java"; else JAVA=java; fi
 exec "$JAVA" ${LYNK_JAVA_OPTS:--Xmx1024m} -XX:+UseSerialGC -XX:TieredStopAtLevel=4 -Dlynk.home="$HOME_DIR" \
-  -cp "$HOME_DIR/build/lynk.jar:$KOTLIN/lib/kotlin-stdlib.jar:$KOTLIN/lib/kotlin-compiler.jar" dev.lyn.kotlin.cli.MainKt "$@"
+  -cp "$HOME_DIR/build/lynk.jar:$KOTLIN/lib/kotlin-stdlib.jar:$KOTLIN/lib/kotlin-compiler.jar${LYNK_CLASSPATH:+:$LYNK_CLASSPATH}" dev.lyn.kotlin.cli.MainKt "$@"

@@ -12,7 +12,7 @@ KOTLIN_SOURCES := $(shell find src -name '*.kt')
 RESOURCES := $(shell find server/resources resources runtime/dist -type f)
 
 # One suite: make test-core. They need Node and jsdom: npm ci
-SUITES := core same secrets language studio lsp cli demos
+SUITES := core same secrets language studio lsp docs cli demos
 
 .PHONY: all test clean runtime $(SUITES:%=test-%)
 all: build/lynk.jar
