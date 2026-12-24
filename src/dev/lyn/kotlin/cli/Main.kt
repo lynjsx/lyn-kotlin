@@ -97,6 +97,12 @@ fun run(args: List<String>): Int {
     if (command == "compile") return compile(names.firstOrNull() ?: throw Stop("lynk compile needs a file: lynk compile ui/pages/index.lynk"), "--js" in rest)
     if (command != "ui:add" && command != "ui:crud" && command != "ui:export" && command != "ui:install" && command != "lsp") folder(names.firstOrNull())
     when (command) {
+        "lsp" -> {
+            // Only the protocol goes to the editor: what anything else prints is for its log
+            val out = System.out
+            System.setOut(System.err)
+            return Lsp(System.`in`.buffered(), out).run()
+        }
         "list", "routes" -> { list(folder(names.firstOrNull()), "--json" in rest); return 0 }
         "build" -> {
             val dir = folder(names.firstOrNull())

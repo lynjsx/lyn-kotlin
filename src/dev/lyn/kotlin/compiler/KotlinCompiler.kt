@@ -28,7 +28,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /** One build's files on their way through Kotlin's compiler, and what the plugin finds out there. */
-class Job(val units: Map<String, Pair<Unit1, Generated>>) { // by the path of the generated file
+class Job(val units: Map<String, Pair<Unit1, Generated>>, val index: Index? = null) { // by the path of the generated file
     val scripts = LinkedHashMap<String, LinkedHashMap<String, String>>() // file, component, code
     val meta = LinkedHashMap<String, LinkedHashMap<String, CompMeta>>()
     val calls = LinkedHashMap<String, MutableSet<String>>()
@@ -48,7 +48,10 @@ class LynPlugin : CompilerPluginRegistrar() {
     override fun ExtensionStorage.registerExtensions(configuration: CompilerConfiguration) {
         val job = Job.current ?: return
         IrGenerationExtension.registerExtension(object : IrGenerationExtension {
-            override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) = Browser(job, moduleFragment, pluginContext).run()
+            override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
+                job.index?.read(job, moduleFragment)
+                Browser(job, moduleFragment, pluginContext).run()
+            }
         })
     }
 }
@@ -68,13 +71,13 @@ class KotlinCompiler : HostCompiler {
     }
 
     override fun compile(config: LynConfig?, sources: Map<Path, String>, helpers: Collection<Path>, outDir: Path?, memory: MutableMap<String, ByteArray>): Map<Path, CompiledFile> =
-        run(config, sources, helpers, outDir, memory, false)
+        run(config, sources, helpers, outDir, memory, null)
 
-    /** What is wrong with these sources, all of it; nothing is kept. */
-    fun check(config: LynConfig?, sources: Map<Path, String>, helpers: Collection<Path>): List<CompileError> {
+    /** What is wrong with these sources, all of it; nothing is kept. The index gets the names and types that were found. */
+    fun check(config: LynConfig?, sources: Map<Path, String>, helpers: Collection<Path>, index: Index? = null): List<CompileError> {
         val dir = Files.createTempDirectory("lynk-check")
         try {
-            run(config, sources, helpers, dir, HashMap(), false)
+            run(config, sources, helpers, dir, HashMap(), index)
             return emptyList()
         } catch (e: LynErrors.CompileErrors) {
             return e.errors
@@ -85,7 +88,7 @@ class KotlinCompiler : HostCompiler {
         }
     }
 
-    private fun run(config: LynConfig?, sources: Map<Path, String>, helpers: Collection<Path>, outDir: Path?, memory: MutableMap<String, ByteArray>, frontOnly: Boolean): Map<Path, CompiledFile> {
+    private fun run(config: LynConfig?, sources: Map<Path, String>, helpers: Collection<Path>, outDir: Path?, memory: MutableMap<String, ByteArray>, index: Index?): Map<Path, CompiledFile> {
         val errors = ArrayList<CompileError>()
         val units = LinkedHashMap<Path, Unit1>()
         for ((path, text) in sources) {
@@ -122,7 +125,7 @@ class KotlinCompiler : HostCompiler {
             }
             val classes = work.resolve("classes")
             Files.createDirectories(classes)
-            val job = Job(files)
+            val job = Job(files, index)
             host(job, files.keys + helpers.map { it.toString() }, classes)
             if (helpers.any { it.toString().endsWith(".java") }) java(helpers, classes)
             if (outDir == null) {
