@@ -57,6 +57,7 @@ class KotlinValues : HostValues {
         val names: List<String> = constructor.parameters.map { it.name }
         val types: Array<Type> = constructor.genericParameterTypes
         val getters: List<Method> = names.indices.map { type.getMethod("component${it + 1}").also { m -> m.isAccessible = true } }
+        val must: Set<String>? = type.getAnnotation(Needs::class.java)?.names?.toSet()
         val withDefaults = type.declaredConstructors.firstOrNull { it.isSynthetic && it.parameterCount > names.size + 1 && it.parameterTypes.last().name == "kotlin.jvm.internal.DefaultConstructorMarker" }?.also { it.isAccessible = true }
     }
 
@@ -118,8 +119,8 @@ class KotlinValues : HostValues {
             for ((i, n) in shape.names.withIndex()) {
                 val at = shape.constructor.parameterTypes[i]
                 if (m.containsKey(n) && m[n] != null) args[i] = item(m[n], shape.types[i], "$name.$n")
-                else if (!m.containsKey(n) && shape.withDefaults != null) { masks[i / 32] = masks[i / 32] or (1 shl (i % 32)); defaults = true; args[i] = zero(at) }
-                else if (at.isPrimitive) throw HttpError("'$name.$n' is missing", 400)
+                else if (!m.containsKey(n) && shape.withDefaults != null && (shape.must == null || n !in shape.must)) { masks[i / 32] = masks[i / 32] or (1 shl (i % 32)); defaults = true; args[i] = zero(at) }
+                else if (at.isPrimitive || shape.must != null && !m.containsKey(n)) throw HttpError("'$name.$n' is missing", 400)
             }
             return try {
                 if (defaults) shape.withDefaults!!.newInstance(*args, *masks.toTypedArray(), null) else shape.constructor.newInstance(*args)

@@ -179,6 +179,10 @@ object Browser {
     }
 }
 
+/** Written by the compiler on data classes: the properties that have to be given. */
+@Target(AnnotationTarget.CLASS)
+annotation class Needs(vararg val names: String)
+
 fun lynScope(name: String): LynScope = LynScope(name)
 
 fun lynAllowed(permission: String): Boolean = permission.split('|').any { isAllowed(it.trim()) }

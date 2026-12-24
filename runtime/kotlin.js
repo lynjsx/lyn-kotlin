@@ -317,11 +317,13 @@ __lyn.extend('kotlin', ({ global, lyn, php, modules }) => {
   const html = (v) => (v === null || v === undefined ? '' : v.$h);
 
   // --- errors
-  const KINDS = { HttpError: (e) => typeof e.status === 'number', ValidationError: (e) => !!e.errors || !!e.fields };
+  /** The problems by field in what the server answered. */
+  const problems = (e) => { const d = e.data; return (d && (d.errors || (d.data && d.data.errors))) || null; };
+  const KINDS = { HttpError: (e) => typeof e.status === 'number', ValidationError: (e) => problems(e) !== null };
   const isA = (e, name) => (KINDS[name] ? KINDS[name](e) : e instanceof KotlinError ? e.name === name || (name === 'NoSuchElementException' && e.name === name) : false);
   const fail = (message, status) => { const e = new KotlinError('HttpError', message); if (status !== undefined) e.status = status; raise(e); };
   const fieldErrors = (e) => {
-    const f = e.errors || e.fields || (e.data && e.data.errors) || {};
+    const f = problems(e) || {};
     return Object.keys(f).map((k) => [k, String(Array.isArray(f[k]) ? f[k][0] : f[k])]);
   };
 

@@ -45,6 +45,7 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
     fun run() {
         val components = ArrayList<IrSimpleFunction>()
         for (f in module.files) {
+            f.acceptVoidAll { if (it is IrClass && it.isData) needs(it) }
             val (u, g) = job.units[f.fileEntry.name] ?: continue
             val names = u.functions.filter { it.component }.map { it.name }.toSet()
             for (d in f.declarations) {
@@ -56,11 +57,34 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
                 }
             }
         }
+        for (c in components) c.transformChildren(inOrder, null)
         val plans = components.map { Island(it) }
         for (p in plans) p.plan()
         if (job.errors.isNotEmpty()) return
         for (e in edits) e()
         for (p in plans) p.fn.patchDeclarationParents(p.fn.parent)
+    }
+
+    /** Tells the server which properties of a data class have no default: a class file doesn't say. */
+    private fun needs(c: IrClass) {
+        val must = c.primaryConstructor?.parameters?.filter { it.defaultValue == null }?.map { it.name.asString() } ?: return
+        val annotation = cls("dev.lyn.kotlin", "Needs").primaryConstructor!!
+        val b = DeclarationIrBuilder(context, c.symbol)
+        c.annotations = c.annotations + org.jetbrains.kotlin.ir.expressions.impl.IrAnnotationImpl(c.startOffset, c.endOffset, annotation.parentAsClass.defaultType, annotation.symbol, 0, 0).apply {
+            arguments[0] = b.irVararg(context.irBuiltIns.stringType, must.map { b.irString(it) })
+        }
+    }
+
+    /** f(b = 1, a = 2) is a block with a name for each argument in Kotlin's tree: here it is a call again. */
+    private val inOrder = object : IrElementTransformerVoid() {
+        override fun visitBlock(expression: IrBlock): IrExpression {
+            super.visitBlock(expression)
+            if (expression.origin != IrStatementOrigin.ARGUMENTS_REORDERING_FOR_CALL) return expression
+            val call = strip(expression.statements.last() as? IrExpression) as? IrFunctionAccessExpression ?: return expression
+            val given = expression.statements.filterIsInstance<IrVariable>().associate { it.symbol to it.initializer }
+            for ((i, a) in call.arguments.withIndex()) if (a is IrGetValue) given[a.symbol]?.let { call.arguments[i] = it }
+            return call
+        }
     }
 
     private fun shared(d: IrDeclaration) = d.hasAnnotation(SHARED)
@@ -246,13 +270,13 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
     private inner class Drawn(fn: IrSimpleFunction, script: Script) : Part(fn, script) {
         override fun note(x: Unsupported) = false
         private val failed = HashMap<IrValueSymbol, Unsupported>()
-        private val defined = StringBuilder()
+        private var inDefaults = false
 
         override fun value(v: IrValueDeclaration, env: Env): String? {
             shadow(v)?.let { return it }
             failed[v.symbol]?.let { throw Unsupported(it.at, it.message) }
             facts.signals[v.symbol]?.let { return "s." + it.name }
-            if (v is IrValueParameter && v.parent == fn) return "p." + v.name.asString()
+            if (v is IrValueParameter && v.parent == fn) return if (inDefaults) throw Unsupported(v, "The value of a parameter that isn't given can't come from another parameter here") else "p." + v.name.asString()
             return null
         }
 
@@ -263,7 +287,6 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
 
         private fun env(target: Boolean): Env {
             val names = HashMap<IrValueSymbol, String>()
-            for (p in fn.parameters) names[p.symbol] = "p." + p.name.asString()
             return Env(Frame(if (target) fn.symbol else null, false), names, null, false, emptyList(), this)
         }
 
@@ -274,7 +297,9 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
             val defaults = fn.parameters.filter { it.defaultValue != null || Types.nullable(it.type) || Types.kind(it.type) == 'H' }
             if (defaults.isNotEmpty()) {
                 val e = env(false)
-                sb.append(", d: () => ({ ").append(defaults.joinToString(", ") { p -> p.name.asString() + ": " + (p.defaultValue?.let { d -> emit.ex(d.expression, e) } ?: "null") }).append(" })")
+                inDefaults = true
+                sb.append(", d: () => ({ ").append(defaults.joinToString(", ") { p -> p.name.asString() + ": " + (p.defaultValue?.let { d -> if (Types.kind(p.type) == 'F' && strip(d.expression) is IrFunctionExpression) emit.handler("prop", d.expression, e) else emit.ex(d.expression, e) } ?: "null") }).append(" })")
+                inDefaults = false
             }
             if (facts.signals.isNotEmpty()) {
                 val e = env(false)

@@ -115,7 +115,7 @@ interface Component {
 class Emit(private val script: Script) {
     companion object {
         const val H = "dev.lyn.kotlin.LynHtml."
-        const val BOTTOM = "\u0002"
+        private const val FLOAT = "Float has other digits in the browser: use Double"
 
         fun js(s: String): String {
             val sb = StringBuilder("\"")
@@ -158,6 +158,7 @@ class Emit(private val script: Script) {
 
         private val COMPARE = mapOf("kotlin.internal.ir.greater" to ">", "kotlin.internal.ir.less" to "<", "kotlin.internal.ir.greaterOrEqual" to ">=", "kotlin.internal.ir.lessOrEqual" to "<=")
         private val ARITH = mapOf("plus" to "+", "minus" to "-", "times" to "*", "div" to "/", "rem" to "%")
+        private val OF = setOf("listOf", "listOfNotNull", "mutableListOf", "arrayListOf", "setOf", "mutableSetOf", "mapOf", "mutableMapOf", "linkedMapOf").map { "kotlin.collections.$it" }.toSet()
         private val SCOPES = setOf("kotlin.let", "kotlin.run", "kotlin.with", "kotlin.also", "kotlin.apply", "kotlin.takeIf", "kotlin.takeUnless", "kotlin.repeat")
         private val WAITING = mapOf("map" to "map", "forEach" to "map", "filter" to "filter", "any" to "any", "all" to "all", "none" to "none", "firstOrNull" to "find", "find" to "find")
     }
@@ -228,7 +229,7 @@ class Emit(private val script: Script) {
         is Boolean -> v.toString()
         is Long -> if (v in -9007199254740991L..9007199254740991L) v.toString() else js(v.toString())
         is Double -> number(v)
-        is Float -> no(e, "Float has other digits in the browser: use Double")
+        is Float -> no(e, FLOAT)
         else -> v.toString()
     }.let { if (it.startsWith("-")) "($it)" else it }
 
@@ -303,7 +304,7 @@ class Emit(private val script: Script) {
                 "__kt.put($v, (x) => ${js(c.name.asString() + "(")}" + ps.withIndex().joinToString("") { (i, p) -> " + ${js((if (i > 0) ", " else "") + p.name.asString() + "=")} + ${string("x." + p.name.asString(), p.getter!!.returnType, at, env)}" } + " + \")\")"
             }
             'U' -> "\"kotlin.Unit\""
-            else -> no(at, if (Types.name(t) == "kotlin.Any" || Types.name(t) == "kotlin.Comparable") "What this shows can be of more than one type: write it as text (\"\$x\") where it is made" else "The text of a ${Types.show(t)} isn't the same in the browser: use one of its properties")
+            else -> no(at, if (Types.name(t) == "kotlin.Float") FLOAT else if (Types.name(t) == "kotlin.Any" || Types.name(t) == "kotlin.Comparable") "What this shows can be of more than one type: write it as text (\"\$x\") where it is made" else "The text of a ${Types.show(t)} isn't the same in the browser: use one of its properties")
         }
     }
 
@@ -695,6 +696,7 @@ class Emit(private val script: Script) {
             return "(await $call)"
         }
         if (f.name.asString() == "invoke" || owner?.name?.asString() == "LynScope") no(e, "This belongs at the top of the component")
+        if (a.any { it != null && Types.name(it.type) == "kotlin.Float" }) no(e, FLOAT)
         // Numbers
         val k = first?.let { Types.kind(it.type) } ?: 'F'
         ARITH[f.name.asString()]?.let { op ->
@@ -708,7 +710,7 @@ class Emit(private val script: Script) {
                         fun of(v: IrExpression, c: String) = if (Types.kind(v.type) == 'J') "Number($c)" else if (op == "+" && Types.kind(v.type) == 'D' && Regex("[A-Za-z_$][A-Za-z0-9_$.]*").matches(c)) "+$c" else c
                         "(${of(first, x)} $op ${of(a[1]!!, y)})"
                     }
-                    else -> no(e, "Float has other digits in the browser: use Double")
+                    else -> no(e, FLOAT)
                 }
             }
             if (k == 'C' && a.size == 2) {
@@ -746,7 +748,8 @@ class Emit(private val script: Script) {
         val lib = f.fileOrNull == null || f.isFakeOverride
         if (n == "compareTo" && k == 'O') return "(${comparator(first!!.type, e)})(${ex(first, env)}, ${ex(a[1]!!, env)})"
         if (lib) {
-            val args: List<String?> = a.mapIndexed { i, x -> if (x == null) null else argument(x, e, i, env) }
+            var args: List<String?> = a.mapIndexed { i, x -> if (x == null) null else argument(x, e, i, env) }
+            if (name in OF && args.size == 1 && args[0] != null && (f.parameters[0] as IrValueParameter).varargElementType == null) args = listOf("[${args[0]}]")
             val t = Table.both["F.$name"] ?: (if (first != null) Table.both["$k.${plain(f)}"] else null) ?: (if (env.handler || own(first, env)) Table.handler["F.$name"] ?: Table.handler["$k.${plain(f)}"] else null)
             scope(e, f, name, args, env)?.let { return it }
             if (t != null) {
