@@ -23,6 +23,7 @@ const TEXT = [
   'run { var t = 0; for (x in list) t += x; t }', 'run { var t = 0; for (i in 1..4) { if (i == 3) continue; t += i }; t }', 'run { var i = 0; while (true) { i++; if (i > 5) break }; i }', 'run { val sb = mutableListOf<Int>(); sb.add(n); sb.add(2); sb.size }', 'with(item) { name + id }', 'item.let { (id, name) -> "$name$id" }', 'n.let { if (it > 3) "big" else "small" }', 'item.also { }.name', 'doubled(n)', 'item.total', 'greet("Ada")', 'greet("Ada", 3)', 'server', '"$server $n"', 'server.length + n', 'run { val (a, b) = n to dec; "$a$b" }', 'try { "x".toInt() } catch (e: NumberFormatException) { -1 }', 'try { list[9] } catch (e: Exception) { -2 }', 'try { "${n / (n - 7)}" } catch (e: ArithmeticException) { e.message ?: "" }', 'run { var a = 1; repeat(3) { a *= 2 }; a }', 'run { var i = 3; do { i-- } while (i > 0); i }', 'run { outer@ for (i in 1..3) { for (j in 1..3) { if (j == 2) continue@outer; if (i == 3) break@outer } }; "done" }',
 ];
 const MARKUP = [
+  '<p style={mapOf("color" to "red")}>w</p>', '<p style={if (n == 7) "color: red" else null}>w</p>', '<p title={if (n == 7) null else list}>w</p>', '<p title={if (n == 7) null else item}>w</p>', '<p title={item}>w</p>', '<p title={mood}>w</p>', '<p title={n to 2.0}>w</p>', '<p title={setOf(2.0, 1.5)}>w</p>',  '<p class={listOf<String?>()}>w</p>', '<p class={listOf("", null, "x y")}>w</p>', '<p class={if (n == 7) null else "a"}>w</p>', '<p title={listOf("a", "b")}>w</p>', '<p class={emptyMap<String, Boolean>()}>w</p>', '<p data-m={map}>w</p>',
   '<p title="n is $n, ${text.uppercase()} and $5 &amp; ${if (n == 7) "seven" else "more"}$">x</p>', '<Tag n={2} label="$server ${n + 1}" />', '<p title="a\n b ${n}\n c">{n}</p>',
   '<p>{n}{" "}{text}</p>', '<p title={text} class={if (n == 7) "on" else "off"}>x</p>', '<p hidden={n == 7}>x</p>', '<p hidden={n == 8}>x</p>', '<input type="text" value={text} disabled={n > 100} required />', '<input type="checkbox" checked={n == 7} />', '<a href={url}>bad</a>', '<img src={url} alt="" />', '<a href={dataurl}>d</a>',
   '<ul>{list.mapIndexed { i, x -> <li class={"n$i"}>{x}{if (i == 0) <b>first</b> else null}</li> }}</ul>', '<table><tbody>{rows.map { r -> <tr key={r.id}><td>{r.id}</td><td>{r.name}</td><td>{r.price}</td></tr> }}</tbody></table>', '<p>{if (n == 7) <b>a</b> else <i>b</i>}</p>', '<p>a{null}b{""}c{false}{true}</p>', '<p>&amp; &lt; &copy; “x” it\'s // fine</p>', '<><b>1</b><i>2</i></>', '<p style={"width:" + n + "px"}>w</p>', '<p style={mapOf("width" to "${n}px", "backgroundColor" to "red")}>w</p>', '<p class={listOf("a", if (n == 7) "b" else null)}>w</p>', '<p class={mapOf("on" to (n == 7), "off" to (n == 8))}>w</p>',
@@ -59,6 +60,44 @@ const BODIES = [
   ['Any?', 'Int?', 'return when (n) { null -> null; is String -> n.length; is Boolean -> 1; else -> -1 }', ['null', '"abc"', 'listOf(1, 2)', 'true']],
   ['Int', 'LynNode?', 'if (n > 1) return null; val x = n + 1; return <b>{x}</b>', ['1', '2']],
   ['Int', 'Unit', 'var x = n; if (n > 1) return; x++', ['1', '2']],
+  ['Int', 'Map<String, Int>', 'val m = mutableMapOf("b" to 1); m["a"] = n; m["b"] = (m["b"] ?: 0) + n; if (n > 1) m.remove("a"); return m', ['1', '2']],
+  ['Int', 'List<Int>', 'val l = mutableListOf(3, 1); l.add(n); l.sort(); l.removeAt(0); l[0] = l[0] * 10; return l', ['1', '9']],
+  ['Int', 'List<Int>', 'val l = mutableListOf(1, 2, 3, 4); l.removeAll { it % 2 == n }; l += 7; l -= 7; return l.toList()', ['0', '1']],
+  ['Int', 'String', 'var a = listOf(1); val b = a; a += n; return "$a $b"', ['1', '2']],
+  ['Int', 'String', 'val a = mutableListOf(1); val b = a; a += n; return "$a $b"', ['1', '2']],
+  ['Item', 'Item', 'if (n.id > 1) return n.copy(name = n.name.uppercase()); return n', ['Item(1, "a", 1.5)', 'Item(2, "b", 2.0)']],
+  ['Item', 'Boolean', 'val m = n.copy(); return m == n && m !== n', ['Item(1, "a", 1.5)']],
+  ['Item', 'String', 'val (id, name) = n; return "$id-$name-${n.total}"', ['Item(3, "a", 1.5)', 'Item(2, "b", 2.0)']],
+  ['Int', 'Int', 'var x = n; x += Int.MAX_VALUE; x = x * 31; return x xor (x ushr 3)', ['1', '-7']],
+  ['Int', 'String', 'return "${7 / n} ${-7 / n} ${-7 % n} ${7.0 / n}"', ['2', '-3']],
+  ['Int', 'String', 'return try { "${1 / n}" } catch (e: ArithmeticException) { "no: ${e.message}" }', ['0', '1']],
+  ['List<Int>', 'String', 'return try { "${n[3]}" } catch (e: IndexOutOfBoundsException) { "out" }', ['listOf(1)', 'listOf(1, 2, 3, 4)']],
+  ['List<Int>', 'String', 'return try { "${n.first { it > 3 }}" } catch (e: NoSuchElementException) { "none" }', ['listOf(1)', 'listOf(1, 2, 3, 4)']],
+  ['List<Int>', 'Map<Boolean, List<Int>>', 'return n.groupBy { it > 2 }', ['listOf(3, 1, 4, 2)']],
+  ['List<Int>', 'Int', 'var best = Int.MIN_VALUE; for ((i, x) in n.withIndex()) if (x - i > best) best = x - i; return best', ['listOf(3, 1, 9)', 'listOf()']],
+  ['String', 'Int', 'var v = 0; for (c in n) { when (c) { in "aeiou" -> v++; \' \' -> continue; in \'0\'..\'9\' -> v += c - \'0\'; else -> {} } }; return v', ['"hello 42 w"']],
+  ['String', 'String', 'var s = ""; for (i in n.indices.reversed()) s += n[i]; return s + n.lastIndex', ['"abc"', '""']],
+  ['String', 'Char', 'var c = n[0]; c++; return c', ['"a"', '"9"']],
+  ['Int', 'String', 'val f = { x: Int -> if (x > n) "more" else "less" }; return listOf(1, 5).joinToString("/", transform = f)', ['3']],
+  ['Int', 'String', 'var log = ""; val f = { x: Int -> log += x; x > 1 }; val r = listOf(1, 2, 3).any(f); return "$r $log$n"', ['3']],
+  ['Double', 'String', 'val x = n * 100; return "$x ${x.toInt()} ${n.toLong()}"', ['1.0', '2.345', '-0.5', '1e10']],
+  ['Long', 'String', 'val x = n + 1; return "$x ${x / 2} ${x.toInt()}"', ['41L', '4294967296L']],
+  ['Int', 'Int', 'var t = 0; repeat(n) { i -> if (i == 1) return@repeat; t += i }; return t', ['4']],
+  ['Int', 'Int', 'var t = 0; for (i in 10 downTo n step 3) t += i; for (i in 0 until n) t -= i; return t', ['1', '4']],
+  ['Int?', 'String', 'return when { n == null -> "null"; n < 0 -> "neg"; n in 1..3 -> "small"; else -> "big" }', ['null', '-1', '2', '0']],
+  ['Mood', 'String', 'return when (n) { Mood.GOOD -> n.label; Mood.BAD -> n.name.lowercase() + n.ordinal }', ['Mood.GOOD', 'Mood.BAD']],
+  ['List<Item>', 'List<String>', 'return n.sortedWith(compareByDescending<Item> { it.price }.thenBy { it.name }).map { it.name }', ['listOf(Item(1, "b", 1.0), Item(2, "a", 1.0), Item(3, "c", 2.0))']],
+  ['String', 'String', 'val x: Any = n; return if (x is String && x.length > 1) x.drop(1) else "short"', ['"abc"', '"a"']],
+  ['Int', 'Int', 'val a = intArrayOf(1, 2, 3); a[1] = n; return a.sum()', ['5']],
+  ['Int', 'Int', 'var x = n; x++; val y = x++ + ++x; return y * 100 + x', ['1']],
+  ['Int', 'Set<Int>', 'val s = mutableSetOf(2, 1); s.add(n); s.add(2); return s', ['1', '7']],
+  ['Int', 'String', 'val s = mutableSetOf(2, 1); val a = s.add(n); val b = s.addAll(listOf(2, n)); s += 1; s += listOf(1, 4, 4); s -= listOf(4); s -= 2; return "$a $b $s ${s == setOf(n, 1)}"', ['1', '7']],
+  ['Int', 'String', 'val s = setOf(2, 1); return "${s + n} ${s + listOf(1, n)} ${s - n} ${s - listOf(1)} ${s union listOf(n)} ${s intersect listOf(n)}"', ['1', '7']],
+  ['Int', 'String', 'var s = setOf(2, 1); s += n; s += listOf(2, 9); s -= 1; return "$s"', ['1', '7']],
+  ['Int', 'String', 'val l = mutableListOf(1); l += listOf(n, 1); l += n; l -= 1; l += setOf(5, 6); l -= listOf(5, 9); l.add(0, 8); return "$l"', ['1', '7']],
+  ['Int', 'String', 'val m = mutableMapOf(1 to "a"); m[n] = "b"; val old = m.put(1, "c"); m.remove(9); return "$m $old ${m.size}"', ['1', '7']],
+  ['Item', 'String', 'val s = mutableSetOf(n); s.add(n.copy()); s.add(n.copy(id = 9)); return "${s.size}"', ['Item(1, "a", 1.5)', 'Item(9, "a", 1.5)']],
+  ['String', 'String', 'val i = n.indexOf(","); if (i < 0) return n.trim(); return n.substring(i + 1).trim() + "|" + n.substring(0, i)', ['"a, b"', '" x "']],
 ];
 const PAGE = (body, extra = '') => `
 import kotlin.math.*
@@ -100,26 +139,35 @@ const only = process.argv[2];
 const texts = TEXT.filter(e => !only || e.includes(only)), markup = MARKUP.filter(e => !only || e.includes(only));
 const bodies = BODIES.flatMap(([, result, body, calls], i) => calls.filter(() => !only || body.includes(only)).map((x, j) => [`b${i}_${j}`, `${body}  with ${x}`, result === "LynNode?" ? `<p>{body${i}(if (show) ${x} else ${x})}</p>` : `<p>{"\${body${i}(if (show) ${x} else ${x})}"}</p>`]));
 const extra = '@Shared fun above(n: Int): Int? = if (n > 0) n else null\n' + BODIES.map(([type, result, body], i) => `@Shared fun body${i}(n: ${type}): ${result} { ${body.replaceAll('BODY', `body${i}`)} }`).join('\n');
-const all = [...texts.map((e, i) => [`t${i}`, e, `<p>{${e}}</p>`]), ...markup.map((e, i) => [`m${i}`, e, e]), ...bodies];
-const s = await serve(app('same', { 'ui/pages/index.lynk': PAGE(all.map(([id, , code]) => `<div id="${id}">${code}</div>`).join('\n'), extra) }));
+const expressions = [...texts.map((e, i) => [`t${i}`, e, `<p>{${e}}</p>`]), ...markup.map((e, i) => [`m${i}`, e, e])];
+// Two pages: Java takes at most 64 KB of code in one function
+await Promise.all([expressions, bodies].map(async all => {
+const s = await serve(app(`same${bodies === all ? '-functions' : ''}`, { 'ui/pages/index.lynk': PAGE(all.map(([id, , code]) => `<div id="${id}">${code}</div>`).join('\n'), extra) }));
 const p = await open(s, '/');
 same(p.status, 200, 'the page is there') || console.log(p.html.slice(0, 3000));
 const see = id => { const e = p.find(`#${id}`); return e ? p.bare(e) : null; };
-const first = Object.fromEntries(all.map(([id]) => [id, see(id)]));
+// What the server sent, before any script of the page has run: the browser draws the block anew when it takes the page over
+const { JSDOM } = await import('jsdom');
+const sent = new JSDOM(p.html).window.document;
+const first = Object.fromEntries(all.map(([id]) => { const e = sent.getElementById(id); return [id, e && p.bare(e)]; }));
+for (const [id, what] of all) same(see(id), first[id], `${what}  (when the page is taken over)`);
 await p.click('button');
 same(p.find('#all'), null, 'it went away');
 await p.click('button');
 check(p.find('#all'), 'it came back', p.errors.join('\n').slice(0, 1500));
 if (p.find('#all')) for (const [id, what] of all) same(see(id), first[id], what);
 same(p.errors, [], 'no errors in the browser');
-check(all.length < 40 || !Object.values(first).includes(null), 'the server drew them all');
+check(!Object.values(first).includes(null), 'the server drew them all');
 p.close();
+await s.stop();
+}));
 
 // The same functions inside a component, called by a handler: they may wait for the server and write state
 if (bodies.length) {
   const own = BODIES.filter(([, result]) => result !== 'LynNode?');
   const list = own.flatMap(([, , , calls], i) => calls.map(x => [i, x]));
-  const t = await serve(app('handlers', { 'ui/pages/index.lynk': `${extra.split('\n')[0]}
+  const t = await serve(app('handlers', { 'ui/pages/index.lynk': `${/data class Item[^]*?enum class Mood.*/.exec(PAGE(''))[0]}
+${extra.split('\n')[0]}
 ${own.map(([type, result, body], i) => `fun server${i}(n: ${type}): ${result} { ${body.replaceAll('BODY', `server${i}`)} }`).join('\n')}
 @Rpc @Public fun echo(n: Int): Int = n
 @Page("/")
@@ -140,5 +188,5 @@ ${own.map(([type, result, body], i) => `  fun local${i}(n: ${type}): ${result} {
   q.close();
   await t.stop();
 }
-await s.stop();
-done(`same (${all.length - bodies.length} expressions, ${bodies.length} calls of whole functions)`);
+
+done(`same (${expressions.length} expressions, ${bodies.length} calls of whole functions)`);

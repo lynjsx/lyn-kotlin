@@ -657,7 +657,7 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
                             val n = mark()
                             val r = Region()
                             val e = env(r)
-                            val code = arrow(v, e) { y, z -> if (isHtml) emit.html(y, z) else emit.attribute(y, z) }
+                            val code = arrow(v, e) { y, z -> if (isHtml) emit.html(y, z) else emit.attribute((a[1] as IrConst).value as String, y, z) }
                             attrs.add("{ el: $n, attr: ${if (isHtml) "\"html\"" else js((a[1] as IrConst).value as String)}, fn: (s, p) => $code }")
                             edits.add { r.apply(list, s) }
                         }

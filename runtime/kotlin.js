@@ -268,6 +268,7 @@ __lyn.extend('kotlin', ({ global, lyn, php, modules, raw }) => {
 
   // --- changing them (in handlers)
   const add = (l, a, b) => { if (b === undefined) l.push(a); else l.splice(a, 0, b); return true; };
+  const sadd = (l, more) => { const n = l.length; for (const x of more) if (index(l, x) < 0) l.push(x); return l.length > n; };
   const remove = (l, x) => { const i = index(l, x); if (i < 0) return false; l.splice(i, 1); return true; };
   const removeAt = (l, i) => { const x = at(l, i); l.splice(i, 1); return x; };
   const into = (l, next) => { l.splice(0, l.length, ...next); };
@@ -393,7 +394,7 @@ __lyn.extend('kotlin', ({ global, lyn, php, modules, raw }) => {
     mapIndexed: (l, f) => l.map((x, i) => f(i, x)), filterIndexed: (l, f) => l.filter((x, i) => f(i, x)), filterNot: (l, f) => l.filter((x) => !f(x)), onEach: (l, f) => { l.forEach((x) => f(x)); return l; },
     indexOfLast: (l, f) => { for (let i = l.length - 1; i >= 0; i--) if (f(l[i])) return i; return -1; }, partition: (l, f) => ({ first: l.filter((x) => f(x)), second: l.filter((x) => !f(x)) }),
     map: (l, f) => Array.isArray(l) && f ? l.map((x) => f(x)) : map(l), mindex, mget, mgetOr, mgetSure, mplus, associate, associateBy, associateWith, groupBy,
-    add, addAll: (l, more) => { l.push(...more); return more.length > 0; }, remove, removeAt, removeIf, into, set, mset, mremove,
+    add, sadd, addAll: (l, more) => { l.push(...more); return more.length > 0; }, remove, removeAt, removeIf, into, set, mset, mremove,
     copy, put, orNull, also, takeIf, object, wait, aalso, atakeIf, node, html, isA, fail, fieldErrors, typed, outgoing,
     el: (x) => x, mounted, form, drag, dragged, go, focus, copyText,
     load: (k) => kept((s) => s.getItem(k)), save: (k, v) => { kept((s) => s.setItem(k, v)); }, forget: (k) => { kept((s) => s.removeItem(k)); }

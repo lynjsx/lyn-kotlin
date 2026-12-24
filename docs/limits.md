@@ -6,7 +6,7 @@ What is missing or different in 0.1.0.
 
 - Only what [the list](browser-stdlib.md) has works in handlers and in markup that follows state. Anything else is a
   compile error. Compute it on the server: in a `val` that isn't built from state, or in an `@Rpc` function.
-- `Float`, `Long` beyond 2^53 in calculations, dates, `Regex`, `StringBuilder`, sequences with `yield`, coroutines and
+- `Float`, `Long` beyond 2^53 in calculations, dates, `Regex`, `StringBuilder`, `buildString`, `buildList`, sequences with `yield`, coroutines and
   classes of your own that aren't `data class` or `enum class` aren't there.
 - `call()` asks this site or others by HTTP; its answers are texts, numbers, lists, maps and data classes. A Promise of a
   script of your own can't be waited for.

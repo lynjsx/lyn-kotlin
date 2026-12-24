@@ -237,7 +237,13 @@ object Browser {
     fun check(data: Map<String, Any?>, rules: Map<String, String>): Map<String, Any?> = validate(data, rules)
     fun child(v: Any?): String = _renderChild(plain(v))
     fun esc(v: String): String = _esc(v)
-    fun attr(name: String, v: Any?): String = _renderAttr(name, plain(v))
+    /** class takes a list, of which what is null or false is left out, or a map from a name to whether it is there. */
+    fun attr(name: String, v: Any?): String = _renderAttr(name, plain(if (name == "class") names(v) else v))
+    private fun names(v: Any?): Any? = when (v) {
+        is Iterable<*> -> v.filter { it != null && it != false && it != "" }.joinToString(" ").ifEmpty { null }
+        is Map<*, *> -> v.filterValues { it == true }.keys.joinToString(" ").ifEmpty { null }
+        else -> v
+    }
     fun textarea(v: Any?): String = _textareaValue(plain(v))
     fun select(v: Any?, options: String): String = _selectOptions(plain(v), options)
     fun <T> context(key: String, def: T, comp: String): T = _contextGet(key, def, comp)

@@ -819,7 +819,10 @@ class Emit(private val script: Script) {
         if (lib) {
             var args: List<String?> = a.mapIndexed { i, x -> if (x == null || i == 0 && name.startsWith("dev.lyn.kotlin.Browser.")) null else argument(x, e, i, env) }
             if (name in OF && args.size == 1 && args[0] != null && (f.parameters[0] as IrValueParameter).varargElementType == null) args = listOf("[${args[0]}]")
-            val t = Table.both["F.$name"] ?: (if (first != null) Table.both["$k.${plain(f)}"] else null) ?: (if (env.handler || own(first, env)) Table.handler["F.$name"] ?: Table.handler["$k.${plain(f)}"] else null)
+            val only = if (k == 'L' && first != null && (env.handler || own(first, env)) && Types.name(first.type).endsWith("Set")) Table.handler["Q.${plain(f)}"] else null // (a set)
+            // list += others: the same name as for one thing
+            val many = if (k == 'L' && f.parameters.getOrNull(1)?.name?.asString() == "elements" && (env.handler || own(first, env))) when (plain(f)) { "plusAssign" -> Table.handler[if (only != null) "Q.addAll" else "L.addAll"]; "minusAssign" -> Table.handler["L.removeAll"]; else -> null } else null
+            val t = many ?: only ?: Table.both["F.$name"] ?: (if (first != null) Table.both["$k.${plain(f)}"] else null) ?: (if (env.handler || own(first, env)) Table.handler["F.$name"] ?: Table.handler["$k.${plain(f)}"] else null)
             scope(e, f, name, args, env)?.let { return it }
             if (t != null) {
                 if (env.handler && first != null && plain(f) in Table.CHANGES && Table.both["$k.${plain(f)}"] == null && k !in "LM") no(e, serverOnly(f))
@@ -1035,7 +1038,7 @@ class Emit(private val script: Script) {
             if (!name.startsWith(H)) no(c, "This can't be in markup")
             when (name.removePrefix(H)) {
                 "tag" -> stack.add(Tag((a[1] as IrConst).value as String))
-                "attr" -> stack.last().attrs.add("${js((a[1] as IrConst).value as String)}: ${noting(env) { attribute(a[2]!!, env) }}")
+                "attr" -> stack.last().attrs.add("${js((a[1] as IrConst).value as String)}: ${noting(env) { attribute((a[1] as IrConst).value as String, a[2]!!, env) }}")
                 "key" -> stack.last().attrs.add("\"key\": ${ex(a[1]!!, env)}")
                 "html" -> stack.last().attrs.add("\"html\": ${html(a[1]!!, env)}")
                 "on", "does" -> { val ev = (a[1] as IrConst).value as String; stack.last().attrs.add("\"on${ev.replaceFirstChar { it.uppercaseChar() }}\": ${handler(ev, a[2]!!, env)}") }
@@ -1096,12 +1099,16 @@ class Emit(private val script: Script) {
         return sb.append(if (open) ")" else "null)").toString()
     }
 
-    fun attribute(e: IrExpression, env: Env): String = when (Types.kind(e.type)) {
-        'S', 'C', 'I', 'J', 'B', 'O', 'V' -> ex(e, env)
-        'D' -> "__kt.show(${ex(e, env)})"
-        'M' -> "__kt.object(${ex(e, env)})"
-        'L' -> ex(e, env)
-        else -> if (e is IrConst) ex(e, env) else string(ex(e, env), e.type, e, env)
+    fun attribute(name: String, e: IrExpression, env: Env): String {
+        val k = Types.kind(e.type)
+        return when {
+            k in "SCIJBOV" -> ex(e, env)
+            k == 'D' -> "__kt.show(${ex(e, env)})"
+            k == 'M' && (name == "class" || name == "style") -> "__kt.object(${ex(e, env)})"
+            k == 'L' && name == "class" || strip(e) is IrConst -> ex(e, env)
+            Types.nullable(e.type) -> "((x) => x == null ? null : ${string("x", e.type, e, env)})(${ex(e, env)})"
+            else -> string(ex(e, env), e.type, e, env)
+        }
     }
 
     fun html(e: IrExpression, env: Env): String {
