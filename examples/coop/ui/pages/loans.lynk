@@ -1,0 +1,38 @@
+import coop.Loan
+import coop.decide
+import coop.money
+import coop.monthly
+import coop.waitingLoans
+
+@Page("/loans")
+@Permission("loans.decide")
+fun Loans(): LynNode {
+    var list by live("loans", waitingLoans())
+    var problem by state("")
+    Page.title("Loans · Harbor Coop")
+
+    fun answer(loan: Loan, approve: Boolean) {
+        try {
+            list = decide(loan.id, approve)
+            problem = ""
+        } catch (e: Exception) {
+            problem = e.message ?: "That didn't work."
+        }
+    }
+
+    return (
+        <div>
+            <h1>Loans that wait</h1>
+            {if (list.isEmpty()) <p class="muted none">Nothing waits.</p> else null}
+            {if (problem != "") <p class="alert" role="alert">{problem}</p> else null}
+            {list.map { l ->
+                <section key={l.id} class="loan">
+                    <h2>{l.member}: {money(l.amount)}</h2>
+                    <p>{l.purpose}. {l.months} times {money(monthly(l.amount, l.months))}.</p>
+                    {if (l.mine) <p class="muted">This one is yours: somebody else decides.</p> else
+                        <p><button type="button" class="button yes" onClick={{ answer(l, true) }}>Approve</button> <button type="button" class="small no" onClick={{ answer(l, false) }}>Refuse</button></p>}
+                </section>
+            }}
+        </div>
+    )
+}

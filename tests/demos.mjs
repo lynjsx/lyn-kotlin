@@ -81,10 +81,10 @@ const called = async (s, fn, args, status, what, cookie) => {
 };
 
 /** The panels that the example gives Lyn Admin: they answer somebody who may, nobody else, and tell no secrets */
-async function panels(s, count) {
+async function panels(s, count, account) {
   const A = '/_lyn/admin/api/', headers = { 'X-Lyn-Admin': '1', 'Content-Type': 'application/json' };
   const post = (what, body, cookie) => ask(s, A + what, { method: 'POST', headers, body: JSON.stringify(body), cookie });
-  const cookie = (await post('dev-login', { id: 1 })).cookie;
+  const cookie = (await (account ? post('login', account) : post('dev-login', { id: 1 }))).cookie;
   const { json } = await ask(s, A + 'schema', { headers, cookie });
   const own = (json?.items || []).filter(p => p.discovery === 'attribute' && !['form', 'action'].includes(p.type));
   check(own.length >= count, `${s.name}: ${count} panels in Lyn Admin`, JSON.stringify(json?.items?.map(p => [p.title, p.type, p.discovery])));
@@ -344,6 +344,75 @@ if (wanted('forum')) {
   const eve = await called(s, 'signUp', ['Eve', 'eve@commons.example', 'long enough 1'], 200, 'a new account');
   await called(s, 'reply', [2, 'Thank you'], 200, 'which may write', eve.cookie);
   await called(s, 'hide', [1, true], 403, 'and is a member only', eve.cookie);
+  await s.stop();
+}
+
+if (wanted('coop')) {
+  let s = await start('coop');
+  await pages(s, ['/login', ['/nowhere', 404]]);
+  const jars = {};
+  for (const name of ['Tessa', 'Bram', 'Lena']) {
+    const p = await open(s, '/login', { jar: jars[name] = {} });
+    await p.click(p.all('.accounts button').find(b => b.textContent.startsWith(name)));
+    p.close();
+  }
+  const lena = await open(s, '/', { jar: jars.Lena }), tessa = await open(s, '/desk', { jar: jars.Tessa }), bram = await open(s, '/loans', { jar: jars.Bram });
+  const has = () => [lena.text('.savings b'), lena.text('.due b')];
+  same([has(), lena.text('.total')], [['$750.00', '$0.00'], 'Together $750.00'], 'coop: Lena\'s book');
+  same([lena, tessa, bram].map(p => p.all('.top nav a').map(x => x.textContent)), [['My book'], ['My book', 'Desk'], ['My book', 'Loans']], 'coop: the menu has what one may open');
+  // An amount is read the same way while typing and on the server
+  for (const [typed, rate] of [['1,000.10', '12 times $83.35, without interest'], ['0.01', '12 times $0.01, without interest'], ['7.5', '12 times $0.63, without interest'], ['1.234', null], ['-5', null], ['1e3', null], ['0', null], ['5.x', null], ['', null]]) {
+    await lena.type('[name=amount]', typed);
+    same([lena.find('.rate')?.textContent ?? null, lena.find('form .button').disabled], [rate, true], `coop: the amount "${typed}"`);
+  }
+  await lena.type('[name=amount]', '1,000.10');
+  await lena.type('[name=months]', '10');
+  await lena.type('[name=purpose]', 'A <bike>');
+  await lena.submit('form');
+  await lena.until(() => /A <bike>: waiting/.test(lena.text('.loans')), 'the loan waits');
+  await bram.until(() => bram.all('.loan').length === 2, 'the board hears of it');
+  same(bram.text('.loan p'), 'A new boiler. 12 times $125.00.', 'coop: a loan');
+  await bram.click(bram.all('.yes')[1]);
+  await lena.until(() => has()[1] === '$1,000.10', 'and Lena of the answer');
+  same(lena.all('.lines tbody tr').length, 3, 'coop: a line in the book');
+  await lena.click(lena.all('.tabs button')[2]);
+  same([lena.all('.lines tbody tr').length, lena.text('.total')], [1, 'Together -$1,000.10'], 'coop: only the loan');
+  await tessa.type('[name=member]', '3');
+  await tessa.type('[name=kind]', 'back');
+  await tessa.type('[name=amount]', '2000');
+  await tessa.submit('form');
+  await tessa.until(() => /owes only \$1,000\.10/.test(tessa.text('.alert')), 'nobody pays back more than they owe');
+  await tessa.type('[name=amount]', '400.10');
+  same(tessa.text('form .button'), 'Write down $400.10', 'coop: the button says how much');
+  await tessa.submit('form');
+  await lena.until(() => has()[1] === '$600.00', 'the member\'s page follows');
+  same([...lena.errors, ...tessa.errors, ...bram.errors], [], 'coop: no errors');
+  for (const p of [lena, tessa, bram]) p.close();
+  await panels(s, 1, { email: 'tessa@harbor.example', password: 'demo1234' });
+  await s.stop();
+
+  s = await start('coop', { env: PRODUCTION });
+  for (const u of ['/', '/desk', '/loans']) same((await ask(s, u, { headers: { accept: 'text/html' } })).status, 302, `coop: ${u} asks for a sign-in in production`);
+  await called(s, 'myBook', [], 401, 'no book without a sign-in');
+  await called(s, 'switchUser', [1], 403, 'nobody signs in without a password in production');
+  const signIn = async name => (await called(s, 'signInUser', [`${name}@harbor.example`, PRODUCTION.DEMO_PASSWORD], 200, name)).cookie;
+  const omar = await signIn('omar'), treasurer = await signIn('tessa'), board = await signIn('bram');
+  await called(s, 'record', [4, 'in', '100'], 403, 'a member doesn\'t write in the book', omar);
+  await called(s, 'record', [4, 'back', '100'], 403, 'nor pays back without money', omar);
+  await called(s, 'record', [1, 'in', '100'], 403, 'the treasurer doesn\'t write in their own', treasurer);
+  await called(s, 'record', [4, 'out', '-100'], 422, 'no amount below zero', treasurer);
+  await called(s, 'record', [4, 'out', '1000.01'], 409, 'nor more than there is', treasurer);
+  await called(s, 'decide', [1, true], 403, 'the treasurer doesn\'t decide', treasurer);
+  await called(s, 'decide', [1, true], 403, 'nor does who asked', omar);
+  await called(s, 'waitingLoans', [], 403, 'nor do members see the loans of others', omar);
+  await called(s, 'askForLoan', ['10', 12, 'More'], 409, 'one loan at a time', omar);
+  await called(s, 'askForLoan', ['10', 12, 'A desk'], 200, 'the board may ask too', board);
+  await called(s, 'decide', [2, true], 403, 'but not decide about it', board);
+  const twice = await Promise.all([1, 2].map(() => rpc(s, 'decide', [1, true], { cookie: board })));
+  same(twice.map(x => x.status).sort(), [200, 409], 'coop: a loan is paid once');
+  const out = await Promise.all([1, 2, 3].map(() => rpc(s, 'record', [4, 'out', '600'], { cookie: treasurer })));
+  same(out.map(x => x.status).sort(), [200, 409, 409], 'coop: savings are paid out once');
+  same((({ savings, due }) => [savings, due])((await rpc(s, 'myBook', [], { cookie: omar })).json.result), [40000, 150000], 'coop: the book is right');
   await s.stop();
 }
 

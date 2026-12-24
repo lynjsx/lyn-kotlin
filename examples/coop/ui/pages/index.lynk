@@ -1,0 +1,67 @@
+import coop.*
+
+/** What the member has and owes. live(): what the desk writes is here a moment later. */
+@Page("/")
+@Auth
+fun MyBook(): LynNode {
+    val me = me()!!
+    var book by live("book-${me.id}", myBook())
+    var account by state("")
+    var amount by state("")
+    var months by state(12)
+    var purpose by state("")
+    var problem by state("")
+    val sum = cents(amount)
+    val lines = book.lines.filter { account == "" || it.account == account }
+
+    fun ask() {
+        try {
+            book = askForLoan(amount, months, purpose)
+            amount = ""; purpose = ""; problem = ""
+        } catch (e: Exception) {
+            problem = e.message ?: "That didn't work."
+        }
+    }
+
+    return (
+        <div>
+            <h1>Hello, {me.name}</h1>
+            <div class="cards">
+                <div class="card savings">Savings<b>{money(book.savings)}</b></div>
+                <div class="card due">To pay back<b>{money(book.due)}</b></div>
+            </div>
+            <section>
+                <h2>What was paid</h2>
+                <div class="tabs">
+                    {listOf("" to "All", "savings" to "Savings", "loan" to "Loan").map { (key, name) ->
+                        <button type="button" class="small" aria-pressed={account == key} onClick={{ account = key }}>{name}</button>
+                    }}
+                </div>
+                <div class="scroll"><table class="lines">
+                    <thead><tr><th>Day</th><th>What</th><th class="sum">Amount</th></tr></thead>
+                    <tbody>{lines.map { <tr key={it.id}><td>{it.day}</td><td>{it.note}</td><td class="sum">{money(it.amount)}</td></tr> }}</tbody>
+                </table></div>
+                {if (lines.isEmpty()) <p class="muted">Nothing yet.</p> else <p class="muted total">Together {money(lines.sumOf { it.amount })}</p>}
+            </section>
+            {if (book.loans.isNotEmpty())
+                <section class="loans">
+                    <h2>My loans</h2>
+                    {book.loans.map { <p key={it.id}>{money(it.amount)} for {it.purpose}: <span class="badge">{it.status}</span></p> }}
+                </section>
+            else null}
+            <section>
+                <h2>Ask for a loan</h2>
+                <form onSubmit={{ ask() }}>
+                    <div class="row">
+                        <label>Amount<input name="amount" inputmode="decimal" value={amount} onInput={{ e -> amount = e.target.value }} /></label>
+                        <label>Months<input name="months" type="number" min="1" max="36" value={months} onInput={{ e -> months = e.target.value.toIntOrNull() ?: 0 }} /></label>
+                    </div>
+                    <label>What is it for?<input name="purpose" maxlength="200" value={purpose} onInput={{ e -> purpose = e.target.value }} /></label>
+                    {if (sum != null && months in 1..36) <p class="rate">{months} times {money(monthly(sum, months))}, without interest</p> else null}
+                    {if (problem != "") <p class="alert" role="alert">{problem}</p> else null}
+                    <button class="button" disabled={sum == null || purpose.isBlank()}>Ask</button>
+                </form>
+            </section>
+        </div>
+    )
+}

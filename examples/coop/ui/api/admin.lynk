@@ -1,0 +1,8 @@
+import coop.money
+
+@Admin(group = "Coop", type = Admin.STATS, title = "Money", order = 1)
+@Permission("money.record")
+fun moneyInNumbers(): Map<String, Any?> {
+    fun sum(account: String) = Db.first("SELECT COALESCE(SUM(amount), 0) AS n FROM entries WHERE account = ?", account)!!.int("n")
+    return mapOf("Savings" to money(sum("savings")), "Lent" to money(-sum("loan")), "Members" to Db.first("SELECT COUNT(*) AS n FROM users")!!.int("n"))
+}

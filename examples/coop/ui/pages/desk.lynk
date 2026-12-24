@@ -1,0 +1,53 @@
+import coop.cents
+import coop.me
+import coop.money
+import coop.record
+
+/** Where the treasurer writes down what is paid. */
+@Page("/desk")
+@Permission("money.record")
+fun Desk(): LynNode {
+    val members = Db.query("SELECT id, name FROM users WHERE id <> ? ORDER BY name", me()!!.id).map { it.int("id") to it.text("name") }
+    var member by state(0)
+    var kind by state("in")
+    var amount by state("")
+    var said by state("")
+    var problem by state("")
+    val sum = cents(amount)
+    Page.title("Desk · Harbor Coop")
+
+    fun save() {
+        try {
+            said = record(member, kind, amount)
+            problem = ""; amount = ""
+        } catch (e: Exception) {
+            said = ""
+            problem = e.message ?: "That didn't work."
+        }
+    }
+
+    return (
+        <section>
+            <h1>Desk</h1>
+            <form onSubmit={{ save() }}>
+                <div class="row">
+                    <label>Member
+                        <select name="member" value={member} onChange={{ e -> member = e.target.value.toInt() }}>
+                            <option value="0">Choose one</option>
+                            {members.map { (id, name) -> <option value={id}>{name}</option> }}
+                        </select>
+                    </label>
+                    <label>What
+                        <select name="kind" value={kind} onChange={{ e -> kind = e.target.value }}>
+                            <option value="in">Pays in</option><option value="out">Takes out</option><option value="back">Pays a loan back</option>
+                        </select>
+                    </label>
+                    <label>Amount<input name="amount" inputmode="decimal" value={amount} onInput={{ e -> amount = e.target.value }} /></label>
+                    <button class="button" disabled={member == 0 || sum == null}>{if (sum == null) "Write it down" else "Write down ${money(sum)}"}</button>
+                </div>
+            </form>
+            {if (problem != "") <p class="alert" role="alert">{problem}</p> else null}
+            {if (said != "") <p class="said" role="status">{said}</p> else null}
+        </section>
+    )
+}

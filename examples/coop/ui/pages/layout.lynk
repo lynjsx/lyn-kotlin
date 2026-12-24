@@ -1,0 +1,23 @@
+import coop.me
+import coop.signOutUser
+
+fun Layout(children: LynNode): LynNode {
+    val user = me()
+    Page.title("Harbor Coop")
+    Page.head("<link rel=\"stylesheet\" href=\"/style.css\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+
+    return (
+        <div class="shell">
+            <header class="top">
+                <a class="brand" href="/">Harbor Coop</a>
+                <nav>
+                    <a href="/">My book</a>
+                    <a href="/desk" permission="money.record">Desk</a>
+                    <a href="/loans" permission="loans.decide">Loans</a>
+                </nav>
+                {if (user != null) <span class="who">{user.name}, {user.role} <button type="button" class="small" onClick={{ signOutUser(); Browser.navigate("/login", reload = true) }}>Sign out</button></span> else null}
+            </header>
+            <main>{children}</main>
+        </div>
+    )
+}

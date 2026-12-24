@@ -1,0 +1,103 @@
+package coop
+
+import java.time.LocalDate
+
+data class Line(val id: Int, val day: String, val account: String, val note: String, val amount: Int)
+/** due: what is still to be paid back. mine: the loan is the visitor's, who can't decide about it. */
+data class Loan(val id: Int, val member: String, val amount: Int, val months: Int, val purpose: String, val status: String, val due: Int, val mine: Boolean)
+data class Book(val savings: Int, val due: Int, val lines: List<Line>, val loans: List<Loan>)
+
+const val largestLoan = 500_000
+
+/** 123456 cents as $1,234.56 */
+@Shared
+fun money(cents: Int): String {
+    val all = if (cents < 0) -cents else cents
+    return (if (cents < 0) "-$" else "$") + (all / 100).toString().reversed().chunked(3).joinToString(",").reversed() + "." + (all % 100).toString().padStart(2, '0')
+}
+
+/** "1,250.5" as 125050 cents; null when it isn't an amount above zero. */
+@Shared
+fun cents(text: String): Int? {
+    val parts = text.trim().replace(",", "").split(".")
+    val whole = parts[0].toIntOrNull()
+    val rest = parts.getOrElse(1) { "" }
+    if (whole == null || whole < 0 || whole > 1_000_000 || parts.size > 2 || rest.length > 2 || rest.any { !it.isDigit() }) return null
+    val all = whole * 100 + rest.padEnd(2, '0').toInt()
+    return if (all > 0) all else null
+}
+
+/** What is paid each month: rounded up, so that nothing is left at the end. */
+@Shared
+fun monthly(amount: Int, months: Int): Int = if (months < 1) 0 else (amount + months - 1) / months
+
+private fun myId() = Auth.user()!!.int("id")
+private fun balance(member: Int, account: String): Int = Db.first("SELECT COALESCE(SUM(amount), 0) AS n FROM entries WHERE member_id = ? AND account = ?", member, account)!!.int("n")
+private fun write(member: Int, account: String, amount: Int, note: String) =
+    Db.insert("entries", "member_id" to member, "account" to account, "amount" to amount, "note" to note, "by_id" to myId(), "day" to LocalDate.now().toString())
+private fun loan(r: Row) = Loan(r.int("id"), r.text("name"), r.int("amount"), r.int("months"), r.text("purpose"), r.text("status"), if (r.text("status") == "approved") -balance(r.int("member_id"), "loan") else 0, r.int("member_id") == myId())
+
+/** The visitor's own book. There is no parameter for whose: nobody reads another member's this way. */
+@Rpc
+@Auth
+fun myBook(): Book {
+    val me = myId()
+    val lines = Db.query("SELECT * FROM entries WHERE member_id = ? ORDER BY id DESC LIMIT 50", me).map { Line(it.int("id"), it.text("day"), it.text("account"), it.text("note"), it.int("amount")) }
+    val loans = Db.query("SELECT l.*, u.name FROM loans l JOIN users u ON u.id = l.member_id WHERE l.member_id = ? ORDER BY l.id DESC", me).map(::loan)
+    return Book(balance(me, "savings"), -balance(me, "loan"), lines, loans)
+}
+
+@Rpc
+@Auth
+@RateLimit(10)
+fun askForLoan(amount: String, months: Int, purpose: String): Book {
+    val sum = cents(amount) ?: fail(422, "Write an amount, such as 1,250.00.")
+    val clean = purpose.trim()
+    if (sum > largestLoan) fail(422, "A loan is up to ${money(largestLoan)}.")
+    if (months !in 1..36) fail(422, "A loan runs for 1 to 36 months.")
+    if (clean == "" || clean.length > 200) fail(422, "Say what it is for, in up to 200 characters.")
+    Db.transaction {
+        if (Db.first("SELECT id FROM loans WHERE member_id = ? AND status = 'waiting'", myId()) != null || balance(myId(), "loan") < 0) fail(409, "One loan at a time.")
+        Db.insert("loans", "member_id" to myId(), "amount" to sum, "months" to months, "purpose" to clean, "day" to LocalDate.now().toString())
+    }
+    liveNotify("loans")
+    return myBook()
+}
+
+/** The treasurer writes down what was paid at the desk. Not in their own book: somebody else has to do that. */
+@Rpc
+@Permission("money.record")
+fun record(member: Int, kind: String, amount: String): String {
+    val sum = cents(amount) ?: fail(422, "Write an amount, such as 1,250.00.")
+    if (member == myId()) fail(403, "Nobody writes in their own book.")
+    val name = Db.first("SELECT name FROM users WHERE id = ?", member)?.text("name") ?: fail(422, "Choose a member.")
+    Db.transaction {
+        when (kind) {
+            "in" -> write(member, "savings", sum, "Paid in")
+            "out" -> { if (balance(member, "savings") < sum) fail(409, "$name has only ${money(balance(member, "savings"))}."); write(member, "savings", -sum, "Paid out") }
+            "back" -> { if (-balance(member, "loan") < sum) fail(409, "$name owes only ${money(-balance(member, "loan"))}."); write(member, "loan", sum, "Loan paid back") }
+            else -> fail(422, "Choose what it is.")
+        }
+    }
+    liveNotify("book-$member")
+    return "${money(sum)} is in the book of $name."
+}
+
+@Rpc
+@Permission("loans.decide")
+fun waitingLoans(): List<Loan> = Db.query("SELECT l.*, u.name FROM loans l JOIN users u ON u.id = l.member_id WHERE l.status = 'waiting' ORDER BY l.id").map(::loan)
+
+@Rpc
+@Permission("loans.decide")
+fun decide(id: Int, approve: Boolean): List<Loan> {
+    val l = Db.transaction {
+        val l = Db.first("SELECT * FROM loans WHERE id = ? AND status = 'waiting'", id) ?: fail(409, "This was decided already.")
+        if (l.int("member_id") == myId()) fail(403, "Somebody else decides about your own loan.")
+        Db.update("loans", id, "status" to if (approve) "approved" else "refused", "decided_by" to myId())
+        if (approve) write(l.int("member_id"), "loan", -l.int("amount"), "Loan for ${l.text("purpose")}")
+        l
+    }
+    liveNotify("loans")
+    liveNotify("book-${l.int("member_id")}")
+    return waitingLoans()
+}
