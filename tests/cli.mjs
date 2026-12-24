@@ -299,4 +299,75 @@ fun Calls(): LynNode {
   check((await run(['make:component', 'Card', dir])).code !== 0, 'and aren\'t written twice');
   for (const [kind, name] of [['component', '../Card'], ['page', '../x'], ['page', 'a//b'], ['migration', 'a/b'], ['job', 'x y']]) check((await run([`make:${kind}`, name, dir])).code !== 0, `a name is a name: ${kind} ${name}`);
 }
+
+// ---- A component as one file, and back; the cache folder; a library; services ----
+{
+  const one = app('one', { 'ui/pages/index.lynk': page('Index', '  return (<p>x</p>)', '@Page("/")') });
+  const two = app('two', { 'ui/pages/index.lynk': page('Index', '  return (<p>x</p>)', '@Page("/")') });
+  let r = await run(['ui:add', 'DataTable', one]);
+  check(r.code === 0, 'lynk ui:add', r.out);
+  const file = path.join(TMP, 'table.lyn-ui.json');
+  r = await run(['ui:export', path.join(one, 'ui/components/DataTable.lynk'), '--out', file]);
+  check(r.code === 0 && JSON.parse(text(file)), 'lynk ui:export', r.out);
+  r = await run(['ui:install', file, two]);
+  check(r.code === 0 && text(path.join(two, 'ui/components/DataTable.lynk')) === text(path.join(one, 'ui/components/DataTable.lynk')), 'lynk ui:install writes the same component', r.out);
+  check((await run(['ui:install', file, two])).code !== 0, 'and doesn\'t write over it');
+  r = await run(['check', two]);
+  check(r.code === 0, 'which compiles there', r.out);
+  const cache = path.join(two, '.lyn-cache');
+  await (await serve(two)).stop();
+  check(fs.existsSync(cache) && fs.readdirSync(cache).length > 0, 'a server fills the cache folder', cache);
+  r = await run(['clear', two]);
+  check(r.code === 0 && (!fs.existsSync(cache) || fs.readdirSync(cache).length === 0), 'lynk clear empties it', r.out);
+  check((await run(['check', two])).code === 0, 'and the app compiles again');
+  const wide = app('wide', { 'ui/pages/index.lynk': page('Index', '  return (<p>x</p>)', '@Page("/")') }, { cache: '.' });
+  r = await run(['clear', wide]);
+  check(r.code !== 0 && /nothing was deleted/.test(r.out) && fs.existsSync(path.join(wide, 'ui/pages/index.lynk')), 'and never the app itself');
+}
+{
+  const bin = n => process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', n) : n;
+  const lib = fresh('library');
+  fs.mkdirSync(path.join(lib, 'greet'), { recursive: true });
+  fs.writeFileSync(path.join(lib, 'greet/Greeting.java'), 'package greet; public class Greeting { public static String of(String name) { return "Good day, " + name; } }');
+  await run([path.join(lib, 'greet/Greeting.java')], { bin: bin('javac') });
+  const jar = path.join(TMP, 'greet.jar');
+  await run(['--create', '--file', jar, '-C', lib, 'greet/Greeting.class'], { bin: bin('jar') });
+  const dir = app('uses', { 'ui/pages/index.lynk': page('Index', '  return (<p>{Greeting.of("Ada")}</p>)', '@Page("/")', 'import greet.Greeting') });
+  check((await run(['check', dir])).code !== 0, 'a library that isn\'t given is an error');
+  const s = await serve(dir, { env: { LYNK_CLASSPATH: jar } });
+  check((await ask(s, '/')).text.includes('Good day, Ada'), 'LYNK_CLASSPATH: a page uses a library');
+  await s.stop();
+  check((await run(['build', dir], { env: { LYNK_CLASSPATH: jar } })).code === 0, 'and the app is built with it');
+  const start = path.join(TMP, 'with-library.sh');
+  fs.writeFileSync(start, `#!/bin/sh\ncd "${dir}/dist" && exec "${bin('java')}" -cp "app.jar:${jar}" dev.lyn.kotlin.cli.App "$@"\n`, { mode: 0o755 });
+  const b = await serve(dir, { bin: start, env: { APP_KEY: key } });
+  check((await ask(b, '/')).text.includes('Good day, Ada'), 'and started as the guide says');
+  await b.stop();
+}
+{
+  const dir = app('services', {
+    'ui/lib/billing.lynk': `package billing
+@Rpc
+@Public
+@Service("billing")
+fun charge(cents: Int): String { if (cents < 1) fail(422, "Nothing to pay"); return "$cents in \${ProcessHandle.current().pid()}" }
+@Rpc
+@Public
+fun here(): String = "\${ProcessHandle.current().pid()}"
+`,
+    'ui/pages/index.lynk': page('Index', '  var a by state("")\n  return (<p onClick={{ a = charge(5) + here() }}>{a}</p>)', '@Page("/")', 'import billing.*'),
+  });
+  const plan = await run(['split:plan', dir]);
+  check(plan.code === 0 && /billing:\s+charge\(\)/.test(plan.out), 'lynk split:plan', plan.out);
+  check((await run(['serve', dir, '--port', '1', '--split=nothing'])).code !== 0, 'a service that isn\'t there');
+  const s = await serve(dir, { args: ['--split'], env: { APP_KEY: key } });
+  const here = JSON.parse((await rpc(s, 'here')).text).result;
+  let paid;
+  await until(async () => { paid = await rpc(s, 'charge', [5]); return paid.status === 200; }, 60000);
+  const other = /^5 in (\d+)$/.exec(paid.json?.result)?.[1];
+  check(other && other !== String(here), '--split: the service answers in a process of its own', `${paid.text} ${here}`);
+  same((await rpc(s, 'charge', [0])).status, 422, 'and its errors arrive');
+  await s.stop();
+  check(await until(() => { try { process.kill(+other, 0); return false; } catch { return true; } }, 10000), 'which ends with the app');
+}
 done('cli');

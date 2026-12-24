@@ -32,7 +32,7 @@ object Options {
         "queue:work" to Has(setOf("--dir"), setOf("--once")), "schedule:run" to Has(setOf("--studio")), "schedule:work" to Has(),
         "split:plan" to Has(flags = setOf("--json")),
         "ui:list" to Has(), "ui:add" to Has(setOf("--branch"), setOf("--all", "--force"), 2), "ui:crud" to Has(setOf("--fields"), setOf("--virtual", "--auth", "--force"), 2),
-        "ui:export" to Has(setOf("--out")), "ui:install" to Has(flags = setOf("--force"), names = 2),
+        "ui:export" to Has(setOf("--out", "--name", "--version", "--author", "--description", "--license", "--tags")), "ui:install" to Has(flags = setOf("--force"), names = 2),
         "lsp" to Has(names = 0),
     ) + Make.kinds.associate { "make:$it" to Has(names = 2) }
 
@@ -53,6 +53,18 @@ object Options {
                 '=' !in a && i < args.size && !args[i].startsWith("-") && ('=' in args[i] || !Files.isDirectory(Path.of(args[i]))) -> i++
             }
         }
+    }
+
+    /** The server part reads --out=file only: "--out file" becomes that. */
+    fun joined(command: String, args: List<String>): List<String> {
+        val values = all[command]?.values ?: return args
+        val out = ArrayList<String>()
+        var i = 0
+        while (i < args.size) {
+            val a = args[i++]
+            out.add(if (a in values && a != "--split" && i < args.size) "$a=${args[i++]}" else a)
+        }
+        return out
     }
 
     fun value(args: List<String>, name: String): String? {
@@ -103,6 +115,14 @@ fun run(args: List<String>): Int {
             System.setOut(System.err)
             return Lsp(System.`in`.buffered(), out).run()
         }
+        "clear" -> {
+            // "cache" in lyn.json may be any folder: what clear empties holds nothing else of the app
+            val app = LynConfig.load(folder(names.firstOrNull()))
+            val root = app.root.toAbsolutePath().normalize()
+            val cache = app.cacheDir.toAbsolutePath().normalize()
+            val kept = listOf("lyn.json", "app", "database", "storage", "ui", "public", ".git").map(root::resolve) + listOf(app.uiDir, app.publicDir).map { it.toAbsolutePath().normalize() }
+            if (!cache.startsWith(root) || kept.any { it.startsWith(cache) || cache.startsWith(it) }) throw Stop("The cache folder of lyn.json, $cache, isn't only a cache: nothing was deleted")
+        }
         "list", "routes" -> { list(folder(names.firstOrNull()), "--json" in rest); return 0 }
         "build" -> {
             val dir = folder(names.firstOrNull())
@@ -112,7 +132,7 @@ fun run(args: List<String>): Int {
             return 0
         }
     }
-    return LynCli.run(args.toTypedArray(), System.out, System.err)
+    return LynCli.run((listOf(command) + Options.joined(command, rest)).toTypedArray(), System.out, System.err)
 }
 
 private fun folder(name: String?): Path {

@@ -8,10 +8,9 @@ import dev.lyn.http.LynApp
 import dev.lyn.mail.LynMail
 import dev.lyn.storage.LynStorage
 import dev.lyn.kotlin.Env
-import java.nio.file.Path
 
 fun configure(app: LynApp) {
-    LynStorage.register("pictures", LynStorage.LocalDisk(Path.of("storage/pictures"), "/pictures"))
+    LynStorage.register("pictures", LynStorage.LocalDisk(app.project().config().root.resolve("storage/pictures"), "/pictures"))
     // Writes mails to the terminal. For real ones: LynMail.SmtpDriver("smtp.example.com", 587, "example.com").startTls().auth("shop", Env.get("SMTP_PASSWORD"))
     LynMail.use(LynMail.LogDriver())
 }
