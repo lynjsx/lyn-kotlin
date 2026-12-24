@@ -1,0 +1,47 @@
+import forum.categories
+import forum.entries
+import forum.perPage
+
+/** The threads. Category, search and page are in the address, so a link shows the same list. */
+@Page("/")
+fun Threads(): LynNode {
+    val category = Page.query("category").takeIf { it in categories } ?: ""
+    val words = Page.query("q").trim().take(100)
+    val page = (Page.query("page").toIntOrNull() ?: 1).coerceIn(1, 1000)
+    val (list, count) = entries(category, words, page)
+    val pages = (count + perPage - 1) / perPage
+    fun address(c: String, p: Int = 1): String = "/?category=$c&q=${urlEncode(words)}&page=$p"
+
+    return (
+        <div>
+            <nav class="tabs" aria-label="Categories">
+                <a href={address("")} class={if (category == "") "on" else null}>All</a>
+                {categories.map { (key, name) -> <a href={address(key)} class={if (category == key) "on" else null}>{name}</a> }}
+            </nav>
+            {if (words != "") <p class="found">{count} {if (count == 1) "thread" else "threads"} with “{words}”</p> else null}
+            <ul class="threads">
+                {list.map { t ->
+                    <li key={t.id}>
+                        <div>
+                            <a class="title" href="/threads/${t.id}">{t.title}</a>
+                            <div class="muted">{categories[t.category]} · {t.author} · {t.active}</div>
+                        </div>
+                        <div class="marks">
+                            {if (t.solved) <span class="badge ok">Answered</span> else null}
+                            {if (t.locked) <span class="badge">Closed</span> else null}
+                            <span class="count">{t.replies} {if (t.replies == 1) "reply" else "replies"}</span>
+                        </div>
+                    </li>
+                }}
+            </ul>
+            {if (list.isEmpty()) <p class="muted empty">Nothing here.</p> else null}
+            {if (pages > 1)
+                <nav class="pages" aria-label="Pages">
+                    {if (page > 1) <a href={address(category, page - 1)} rel="prev">Newer</a> else null}
+                    <span>{page} of {pages}</span>
+                    {if (page < pages) <a href={address(category, page + 1)} rel="next">Older</a> else null}
+                </nav>
+            else null}
+        </div>
+    )
+}

@@ -1,0 +1,16 @@
+import forum.categories
+
+@Admin(group = "Forum", type = Admin.STATS, title = "In numbers", order = 1)
+@Permission("posts.moderate")
+fun forumInNumbers(): Map<String, Any?> {
+    fun count(sql: String) = Db.first("SELECT COUNT(*) AS n FROM $sql")!!.int("n")
+    return mapOf("Members" to count("users"), "Threads" to count("threads"), "Posts" to count("posts"), "Hidden" to count("posts WHERE hidden = 1"))
+}
+
+@Admin(group = "Forum", type = Admin.TABLE, title = "Hidden posts", order = 2, columns = ["thread", "name", "body"])
+@Permission("posts.moderate")
+fun hiddenPosts() = Db.query("SELECT t.title AS thread, u.name, p.body FROM posts p JOIN threads t ON t.id = p.thread_id JOIN users u ON u.id = p.user_id WHERE p.hidden = 1 ORDER BY p.id DESC")
+
+@Route("/api/categories")
+@Public
+fun categoriesAsJson(): Map<String, String> = categories

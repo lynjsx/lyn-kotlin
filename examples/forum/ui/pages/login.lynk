@@ -1,0 +1,44 @@
+import app.Demo
+import forum.demoPeople
+import forum.signInUser
+import forum.signUp
+import forum.switchUser
+
+@Page("/login")
+fun Login(): LynNode {
+    val accounts = demoPeople()
+    val next = Page.query("next", "/")
+    var joining by state(false)
+    var name by state("")
+    var email by state("")
+    var password by state("")
+    var problem by state("")
+    Page.title("Sign in · Commons")
+
+    fun enter(account: Int?) {
+        try {
+            if (account != null) switchUser(account) else if (joining) signUp(name, email, password) else signInUser(email, password)
+            Browser.navigate(next, reload = true)
+        } catch (e: Exception) {
+            problem = e.message ?: "That didn't work."
+        }
+    }
+
+    return (
+        <div class="login">
+            <h1>{if (joining) "Join" else "Sign in"}</h1>
+            <form onSubmit={{ enter(null) }}>
+                {if (joining) <label>Name<input name="name" value={name} onInput={{ e -> name = e.target.value }} /></label> else null}
+                <label>Email<input name="email" type="email" required value={email} onInput={{ e -> email = e.target.value }} /></label>
+                <label>Password<input name="password" type="password" required value={password} onInput={{ e -> password = e.target.value }} /></label>
+                {if (problem != "") <p class="alert" role="alert">{problem}</p> else null}
+                <button class="button">{if (joining) "Join" else "Sign in"}</button>
+                <button type="button" class="small join" onClick={{ joining = !joining; problem = "" }}>{if (joining) "I have an account" else "I am new here"}</button>
+            </form>
+            {if (accounts.isNotEmpty())
+                <div class="accounts"><p class="muted">Or take an account of the demo</p>
+                    {accounts.map { p -> <button type="button" class="small" onClick={{ enter(p.id) }}>{p.name}, {p.role}</button> }}</div>
+            else null}
+        </div>
+    )
+}

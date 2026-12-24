@@ -1,0 +1,43 @@
+import forum.*
+
+/** A thread. live(): a reply of somebody else is there a moment later. */
+fun ThreadPage(id: Int): LynNode {
+    val user = me()
+    val moderator = isAllowed("posts.moderate")
+    var thread by live("thread-$id", thread(id))
+    var draft by state("")
+    var problem by state("")
+    val myself = user?.id ?: 0
+    val solver = moderator || thread.author == myself
+    Page.title("${thread(id).title} · Commons")
+
+    fun attempt(work: () -> Unit) {
+        try {
+            problem = ""
+            work()
+        } catch (e: Exception) {
+            problem = e.message ?: "That didn't work."
+        }
+    }
+
+    return (
+        <div class="thread">
+            <p class="crumbs"><a href="/">Threads</a> / <a href="/?category=${thread.category}">{categories[thread.category]}</a></p>
+            <h1>{thread.title} {if (thread.locked) <span class="badge">Closed</span> else null}</h1>
+            {thread.posts.mapIndexed { i, p ->
+                <PostCard key={p.id} post={p} first={i == 0} answer={p.id == thread.solution} signedIn={user != null} mine={p.author == myself} solver={solver} moderator={moderator}
+                    onLike={{ attempt { thread = like(p.id) } }} onSolve={{ attempt { thread = solve(p.id) } }} onHide={{ attempt { thread = hide(p.id, !p.hidden) } }} />
+            }}
+            {if (problem != "") <p class="alert" role="alert">{problem}</p> else null}
+            {if (user == null) <p class="muted"><a href="/login?next=/threads/$id">Sign in</a> to write a reply.</p>
+            else if (thread.locked && !moderator) <p class="muted closed">This thread is closed.</p>
+            else
+                <form class="reply" onSubmit={{ attempt { thread = reply(id, draft); draft = "" } }}>
+                    <label>Your reply<textarea name="body" rows="4" maxlength="5000" value={draft} onInput={{ e -> draft = e.target.value }}></textarea></label>
+                    <button class="button" disabled={draft.isBlank()}>Reply</button> <span class="muted left">{5000 - draft.length} characters left</span>
+                </form>
+            }
+            <button type="button" class="small lock" permission="posts.moderate" onClick={{ attempt { thread = lock(id, !thread.locked) } }}>{if (thread.locked) "Open the thread" else "Close the thread"}</button>
+        </div>
+    )
+}

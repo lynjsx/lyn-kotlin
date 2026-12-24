@@ -276,6 +276,77 @@ if (wanted('roster')) {
   await s.stop();
 }
 
+if (wanted('forum')) {
+  let s = await start('forum');
+  await pages(s, ['/', '/?category=help', '/?page=99', '/?category=nonsense&page=x', '/threads/2', '/login', ['/threads/999', 404], ['/nowhere', 404]]);
+  const jar = {}, other = {};
+  const list = await open(s, '/?q=REMINDERS');
+  same(list.all('.threads .title').map(a => a.textContent), ['A reading list for our book club'], 'forum: the search looks into the posts');
+  list.close();
+  const percent = await open(s, '/?q=%25');
+  same(percent.all('.threads .title').length, 0, 'forum: % is a sign like others');
+  percent.close();
+  const guest = await open(s, '/threads/3');
+  check(!guest.find('form.reply') && guest.all('.like').every(b => b.disabled) && !guest.find('.hide, .solve, .lock'), 'forum: a guest reads');
+  guest.close();
+  const signIn = async (cookies, name) => {
+    const p = await open(s, '/login', { jar: cookies });
+    await p.click(p.all('.accounts button').find(b => b.textContent.startsWith(name)));
+    p.close();
+  };
+  await signIn(jar, 'Nora'); await signIn(other, 'Milo');
+  // Nora asks, Milo reads along
+  const n = await open(s, '/new', { jar });
+  same(n.all('select option').map(o => o.value), ['help', 'show'], 'forum: news is for moderators');
+  check(n.find('.new .button').disabled, 'forum: an empty thread can\'t be posted');
+  await n.type('[name=title]', 'Can <b> be in a title?');
+  await n.type('[name=body]', 'First part\n\n<i>Second</i> part');
+  await n.submit('form.new');
+  await n.until(() => /threads\/4$/.test(n.window.location.href) && n.find('.post'), 'the new thread');
+  same([n.text('h1').trim(), n.all('.post .text').map(e => e.textContent)], ['Can <b> be in a title?', ['First part', '<i>Second</i> part']], 'forum: what was written is text');
+  n.close();
+  const nora = await open(s, '/threads/4', { jar }), milo = await open(s, '/threads/4', { jar: other });
+  await milo.type('[name=body]', 'Yes, it can');
+  same(milo.text('.left'), '4989 characters left', 'forum: characters left');
+  await milo.submit('form.reply');
+  await milo.until(() => milo.all('.post').length === 2, 'the reply');
+  same(milo.find('textarea').value, '', 'forum: the field is empty again');
+  await nora.until(() => nora.all('.post').length === 2, 'the other page hears of it');
+  await nora.click(nora.all('.like')[1]);
+  await nora.until(() => /1/.test(nora.all('.like')[1].textContent), 'a like');
+  await nora.click('.solve');
+  await milo.until(() => milo.find('.post.answer') && /1/.test(milo.all('.like')[1].textContent), 'the answer and the like, on the other page');
+  await milo.click(milo.all('.hide')[1]);
+  await nora.until(() => nora.find('.gone'), 'the post is taken away');
+  check(!/Yes, it can/.test(nora.text('.thread')) && !nora.find('.post.answer') && /Yes, it can/.test(milo.text('.thread')), 'forum: only moderators read it now');
+  await milo.click('.lock');
+  await nora.until(() => nora.find('.closed') && !nora.find('form.reply'), 'the thread is closed');
+  same([...nora.errors, ...milo.errors], [], 'forum: no errors');
+  nora.close(); milo.close();
+  check(!(await ask(s, '/threads/4')).text.includes('Yes, it can') && !(await rpc(s, 'thread', [4])).text.includes('Yes, it can'), 'forum: a hidden text isn\'t in the page nor in an answer');
+  await panels(s, 2);
+  await s.stop();
+
+  s = await start('forum', { env: PRODUCTION });
+  same((await ask(s, '/new', { headers: { accept: 'text/html' } })).status, 302, 'forum: writing asks for a sign-in');
+  await called(s, 'switchUser', [1], 403, 'nobody signs in without a password in production');
+  await called(s, 'reply', [2, 'x'], 401, 'a guest doesn\'t write');
+  const nora2 = await called(s, 'signInUser', ['nora@commons.example', PRODUCTION.DEMO_PASSWORD], 200, 'Nora');
+  const c = nora2.cookie;
+  await called(s, 'hide', [1, true], 403, 'members don\'t hide posts', c);
+  await called(s, 'lock', [1, false], 403, 'nor open a thread', c);
+  await called(s, 'reply', [1, 'x'], 409, 'nor write in a closed one', c);
+  await called(s, 'reply', [2, '  '], 422, 'nor nothing', c);
+  await called(s, 'startThread', ['news', 'A title', 'x'], 403, 'nor news', c);
+  await called(s, 'solve', [6], 403, 'nor choose somebody else\'s answer', c);
+  await called(s, 'like', [2], 422, 'nor like what is theirs', c);
+  await called(s, 'signUp', ['Eve', 'nora@commons.example', 'long enough 1'], 409, 'one account for an address');
+  const eve = await called(s, 'signUp', ['Eve', 'eve@commons.example', 'long enough 1'], 200, 'a new account');
+  await called(s, 'reply', [2, 'Thank you'], 200, 'which may write', eve.cookie);
+  await called(s, 'hide', [1, true], 403, 'and is a member only', eve.cookie);
+  await s.stop();
+}
+
 // A public demo: DEMO_LOGIN=on shows the accounts and their password in production too, and only then
 if (wanted('kanban') || wanted('open')) {
   const env = { ...PRODUCTION, DEMO_LOGIN: 'on' };

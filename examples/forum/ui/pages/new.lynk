@@ -1,0 +1,35 @@
+import forum.categories
+import forum.startThread
+
+@Page("/new")
+@Auth
+fun NewThread(): LynNode {
+    val offered = categories.filter { it.key != "news" || isAllowed("posts.moderate") }
+    var category by state("help")
+    var title by state("")
+    var body by state("")
+    var problem by state("")
+    val ready = title.trim().length >= 5 && body.isNotBlank()
+    Page.title("New thread · Commons")
+
+    fun send() {
+        try {
+            Browser.navigate("/threads/${startThread(category, title, body)}")
+        } catch (e: Exception) {
+            problem = e.message ?: "That didn't work."
+        }
+    }
+
+    return (
+        <form class="new" onSubmit={{ send() }}>
+            <h1>New thread</h1>
+            <label>Category
+                <select name="category" value={category} onChange={{ e -> category = e.target.value }}>{offered.map { (key, name) -> <option value={key}>{name}</option> }}</select>
+            </label>
+            <label>Title<input name="title" maxlength="120" value={title} onInput={{ e -> title = e.target.value }} /></label>
+            <label>What is it about?<textarea name="body" rows="8" maxlength="5000" value={body} onInput={{ e -> body = e.target.value }}></textarea></label>
+            {if (problem != "") <p class="alert" role="alert">{problem}</p> else null}
+            <button class="button" disabled={!ready}>Post it</button>
+        </form>
+    )
+}

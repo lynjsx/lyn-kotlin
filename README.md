@@ -56,7 +56,7 @@ bin/lynk dev ../my-app
 ```
 
 Then open http://127.0.0.1:8080. A change in a file is on the page a moment later. To see an example instead:
-`bin/lynk dev examples/kanban`, or `board` or `site` in its place.
+`bin/lynk dev examples/kanban`, or `board`, `site`, `roster` or `forum` in its place.
 
 `bin/lynk help` lists the commands. Among them:
 
@@ -82,11 +82,11 @@ Files may end in `.lkot` instead of `.lynk`; it is the same language.
 
 ## What works and what is missing
 
-Works and is tested: state, handlers, reactive markup, lists with keys, forms, context, live pages, server functions, file
+Works and is tested: state, handlers, reactive markup, lists with keys, forms, context, live pages, server functions, uploads, file
 routes and layouts, sign-in, migrations, the queue, the schedule, hot reloading, Studio, Lyn Admin, ready-made components,
 the language server, and the commands above.
 
-Missing: `call()`, a VS Code extension, Windows. [Limits](docs/limits.md) has the whole list.
+Missing: a VS Code extension, Windows. [Limits](docs/limits.md) has the whole list.
 
 The [guides](docs/README.md) explain the rest, and [llms.txt](llms.txt) is a short version for coding assistants.
 
@@ -97,7 +97,7 @@ The tests open the pages in jsdom, so they need Node.js 22 or newer:
 ```sh
 npm ci
 make test        # all of them
-make test-core   # one suite: core, same, secrets, language, studio, lsp, docs, cli or demos
+make test-core   # one suite: core, same, secrets, language, studio, lsp, docs, lessons, cli or demos
 ```
 
 The compiler is in `src/`, the server part in `server/` ([what it is](server/README.md)), and what pages load in `runtime/`.

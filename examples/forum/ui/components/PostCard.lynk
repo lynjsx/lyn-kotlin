@@ -1,0 +1,19 @@
+import forum.Post
+import forum.initials
+
+/** One post. What may be done with it depends on who looks, and the server checks it again. */
+fun PostCard(post: Post, first: Boolean, answer: Boolean, signedIn: Boolean, mine: Boolean, solver: Boolean, moderator: Boolean, onLike: () -> Unit, onSolve: () -> Unit, onHide: () -> Unit): LynNode = (
+    <article class={if (answer) "post answer" else "post"} id="post-${post.id}">
+        <div class="avatar" aria-hidden="true">{initials(post.name)}</div>
+        <div class="post-main">
+            <header><strong>{post.name}</strong> <time>{post.created}</time> {if (answer) <span class="badge ok">Answer</span> else null}</header>
+            {if (post.hidden) <p class="muted gone">A moderator took this post away.</p> else null}
+            {post.body.split("\n\n").filter { it != "" }.map { <p class="text">{it}</p> }}
+            <footer>
+                <button type="button" class={if (post.liked) "small like on" else "small like"} disabled={!signedIn || mine || post.hidden} onClick={{ onLike() }}>♥ {post.likes}</button>
+                {if (solver && !first && !post.hidden) <button type="button" class="small solve" onClick={{ onSolve() }}>{if (answer) "Not the answer" else "This is the answer"}</button> else null}
+                {if (moderator) <button type="button" class="small hide" onClick={{ onHide() }}>{if (post.hidden) "Show again" else "Hide"}</button> else null}
+            </footer>
+        </div>
+    </article>
+)

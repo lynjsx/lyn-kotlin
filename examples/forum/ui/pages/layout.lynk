@@ -1,0 +1,26 @@
+import forum.initials
+import forum.me
+import forum.signOutUser
+
+fun Layout(children: LynNode): LynNode {
+    val user = me()
+    Page.title("Commons")
+    Page.head("<link rel=\"stylesheet\" href=\"/style.css\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+
+    return (
+        <div class="shell">
+            <header class="top">
+                <a class="brand" href="/">Commons</a>
+                <form class="search" method="get" action="/" role="search">
+                    <input type="search" name="q" value={Page.query("q")} placeholder="Search the threads" aria-label="Search the threads" />
+                </form>
+                <a class="button" href="/new">New thread</a>
+                {if (user != null)
+                    <span class="who"><span class="avatar" title={user.name}>{initials(user.name)}</span>
+                        <button type="button" class="small" onClick={{ signOutUser(); Browser.navigate("/", reload = true) }}>Sign out</button></span>
+                else <a class="small" href="/login">Sign in</a>}
+            </header>
+            <main>{children}</main>
+        </div>
+    )
+}

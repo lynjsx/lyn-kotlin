@@ -1,0 +1,47 @@
+package forum
+
+import app.Demo
+
+data class Person(val id: Int, val name: String, val role: String)
+
+@Shared
+fun initials(name: String): String = name.split(' ').filter { it != "" }.take(2).joinToString("") { it.take(1).uppercase() }
+
+fun me(): Person? = Auth.user()?.let { Person(it.int("id"), it.text("name"), it.text("role")) }
+
+/** The accounts that the sign-in page offers. In production nobody sees them, unless it is a public demo. */
+fun demoPeople(): List<Person> = if (Demo.open) Db.query("SELECT id, name, role FROM users ORDER BY id LIMIT 4").map { Person(it.int("id"), it.text("name"), it.text("role")) } else emptyList()
+
+@Rpc
+@Public
+@RateLimit(10)
+fun signInUser(email: String, password: String) {
+    Auth.signIn(Auth.attempt(email.trim().lowercase(), password) ?: fail(401, "Invalid email or password."))
+}
+
+@Rpc
+@Public
+@RateLimit(5)
+fun signUp(name: String, email: String, password: String) {
+    val clean = name.trim()
+    val address = email.trim().lowercase()
+    if (clean.length !in 2..40) fail(422, "Your name needs 2 to 40 characters.")
+    if ('@' !in address || address.length > 200) fail(422, "Write your email address.")
+    if (password.length !in 10..200) fail(422, "The password needs at least 10 characters.")
+    if (Db.first("SELECT id FROM users WHERE email = ?", address) != null) fail(409, "This address has an account already.")
+    val id = Db.insert("users", "name" to clean, "email" to address, "password" to Auth.hashPassword(password), "role" to "member")
+    Auth.signIn(Db.first("SELECT * FROM users WHERE id = ?", id)!!)
+}
+
+/** Takes an account of the demo without a password. */
+@Rpc
+@Public
+@RateLimit(30)
+fun switchUser(id: Int) {
+    if (!Demo.open) fail(403, "Sign in with your email and password.")
+    Auth.signIn(Db.first("SELECT * FROM users WHERE id = ?", id) ?: fail(404, "There is no such account."))
+}
+
+@Rpc
+@Public
+fun signOutUser() { Auth.signOut() }

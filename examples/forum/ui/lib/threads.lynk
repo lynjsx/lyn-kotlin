@@ -1,0 +1,111 @@
+package forum
+
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+val categories = mapOf("news" to "News", "help" to "Help", "show" to "Show and tell")
+
+data class Entry(val id: Int, val category: String, val title: String, val author: String, val active: String, val replies: Int, val locked: Boolean, val solved: Boolean)
+/** hidden: a moderator took it away. Its text is there for moderators only. */
+data class Post(val id: Int, val author: Int, val name: String, val body: String, val created: String, val hidden: Boolean, val likes: Int, val liked: Boolean)
+data class Thread(val id: Int, val category: String, val title: String, val author: Int, val locked: Boolean, val solution: Int?, val posts: List<Post>)
+
+private fun now() = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+private fun myId() = Auth.user()!!.int("id")
+private fun text(body: String): String = body.trim().also { if (it == "" || it.length > 5000) fail(422, "Write something, up to 5000 characters.") }
+private fun row(thread: Int): Row = Db.first("SELECT * FROM threads WHERE id = ?", thread) ?: fail(404, "This thread is gone.")
+
+const val perPage = 10
+
+/** One page of the list, and how many threads there are. */
+fun entries(category: String, words: String, page: Int): Pair<List<Entry>, Int> {
+    val like = "%" + words.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    val where = """(? = '' OR t.category = ?) AND (? = '' OR t.title LIKE ? ESCAPE '\'
+        OR EXISTS (SELECT 1 FROM posts p WHERE p.thread_id = t.id AND p.hidden = 0 AND p.body LIKE ? ESCAPE '\'))"""
+    val values = arrayOf<Any?>(category, category, words, like, like)
+    val list = Db.query("""SELECT t.*, u.name, (SELECT COUNT(*) - 1 FROM posts p WHERE p.thread_id = t.id) AS replies FROM threads t JOIN users u ON u.id = t.user_id
+        WHERE $where ORDER BY t.active DESC, t.id DESC LIMIT ? OFFSET ?""", *values, perPage, (page - 1) * perPage)
+        .map { Entry(it.int("id"), it.text("category"), it.text("title"), it.text("name"), it.text("active"), it.int("replies"), it.bool("locked"), it.intOrNull("solution_id") != null) }
+    return list to Db.first("SELECT COUNT(*) AS n FROM threads t WHERE $where", *values)!!.int("n")
+}
+
+@Rpc
+@Public
+fun thread(id: Int): Thread {
+    val t = row(id)
+    val me = Auth.user()?.int("id") ?: 0
+    val moderator = isAllowed("posts.moderate")
+    val posts = Db.query("""SELECT p.*, u.name, (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS likes, (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id AND l.user_id = ?) AS liked
+        FROM posts p JOIN users u ON u.id = p.user_id WHERE p.thread_id = ? ORDER BY p.id""", me, id)
+        .map { Post(it.int("id"), it.int("user_id"), it.text("name"), if (it.bool("hidden") && !moderator) "" else it.text("body"), it.text("created"), it.bool("hidden"), it.int("likes"), it.bool("liked")) }
+    return Thread(id, t.text("category"), t.text("title"), t.int("user_id"), t.bool("locked"), t.intOrNull("solution_id"), posts)
+}
+
+@Rpc
+@Auth
+@RateLimit(10)
+fun startThread(category: String, title: String, body: String): Int {
+    val clean = title.trim()
+    if (category !in categories) fail(422, "Choose a category.")
+    if (category == "news" && !isAllowed("posts.moderate")) fail(403, "News comes from the moderators.")
+    if (clean.length !in 5..120) fail(422, "The title needs 5 to 120 characters.")
+    val first = text(body)
+    return Db.transaction {
+        val id = Db.insert("threads", "category" to category, "title" to clean, "user_id" to myId(), "created" to now(), "active" to now())
+        Db.insert("posts", "thread_id" to id, "user_id" to myId(), "body" to first, "created" to now())
+        id
+    }
+}
+
+@Rpc
+@Auth
+@RateLimit(20)
+fun reply(thread: Int, body: String): Thread {
+    if (row(thread).bool("locked") && !isAllowed("posts.moderate")) fail(409, "This thread is closed.")
+    Db.insert("posts", "thread_id" to thread, "user_id" to myId(), "body" to text(body), "created" to now())
+    Db.update("threads", thread, "active" to now())
+    return changed(thread)
+}
+
+/** Likes a post, or takes the like back. */
+@Rpc
+@Auth
+fun like(post: Int): Thread {
+    val p = Db.first("SELECT * FROM posts WHERE id = ? AND hidden = 0", post) ?: fail(404, "This post is gone.")
+    if (p.int("user_id") == myId()) fail(422, "This one is yours.")
+    Db.transaction {
+        if (Db.first("SELECT 1 AS x FROM likes WHERE post_id = ? AND user_id = ?", post, myId()) != null) Db.run("DELETE FROM likes WHERE post_id = ? AND user_id = ?", post, myId())
+        else Db.run("INSERT INTO likes (post_id, user_id) VALUES (?, ?)", post, myId())
+    }
+    return changed(p.int("thread_id"))
+}
+
+/** Who asked, or a moderator, says which reply answers the question. The same one again takes it back. */
+@Rpc
+@Auth
+fun solve(post: Int): Thread {
+    val p = Db.first("SELECT * FROM posts WHERE id = ? AND hidden = 0", post) ?: fail(404, "This post is gone.")
+    val t = row(p.int("thread_id"))
+    if (t.int("user_id") != myId() && !isAllowed("posts.moderate")) fail(403, "Only who asked says what the answer is.")
+    Db.update("threads", t.int("id"), "solution_id" to if (t.intOrNull("solution_id") == post) null else post)
+    return changed(t.int("id"))
+}
+
+@Rpc
+@Permission("posts.moderate")
+fun hide(post: Int, hidden: Boolean): Thread {
+    val p = Db.first("SELECT * FROM posts WHERE id = ?", post) ?: fail(404, "This post is gone.")
+    Db.update("posts", post, "hidden" to if (hidden) 1 else 0)
+    if (hidden) Db.run("UPDATE threads SET solution_id = NULL WHERE solution_id = ?", post)
+    return changed(p.int("thread_id"))
+}
+
+@Rpc
+@Permission("posts.moderate")
+fun lock(thread: Int, locked: Boolean): Thread {
+    row(thread)
+    Db.update("threads", thread, "locked" to if (locked) 1 else 0)
+    return changed(thread)
+}
+
+private fun changed(id: Int): Thread { liveNotify("thread-$id"); return thread(id) }
