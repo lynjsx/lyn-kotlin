@@ -1,0 +1,21 @@
+@Page("/jobs")
+@Auth
+fun Jobs(): LynNode {
+    val numbers = LynQueue.stats()
+    val failed = LynQueue.failedJobs()
+    Page.title("Background jobs · SprintFlow")
+
+    return (
+        <div class="page">
+            <header class="page-head"><div><h1>Background jobs</h1><p class="muted">Exports are written here. <code>lynk queue:work</code> runs them in a process of their own.</p></div></header>
+            <div class="kpi-strip">
+                {numbers.filterValues { it is Number }.map { (name, n) -> <div class="kpi-card"><div class="kpi-label">{name}</div><div class="kpi-val">{n}</div></div> }}
+            </div>
+            <section class="panel">
+                <h2>Failed</h2>
+                {if (failed.isEmpty()) <p class="small muted">None.</p> else null}
+                {failed.map { <div class="cron-row"><strong>{it["name"].toString()}</strong><span class="small text-danger">{it["error"].toString()}</span></div> }}
+            </section>
+        </div>
+    )
+}

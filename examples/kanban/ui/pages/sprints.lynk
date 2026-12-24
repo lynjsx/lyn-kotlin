@@ -1,0 +1,50 @@
+import kanban.*
+
+@Page("/sprints")
+@Auth
+fun Sprints(): LynNode {
+    val project = boardOf(Page.query("project", "SFL")).project
+    val tasks = tasksOf(project.id)
+    val may = isAllowed("sprints.manage")
+    var sprints by state(sprintsOf(project.id))
+    var toast by context("toast", "")
+    Page.title("Sprints · ${project.code}")
+
+    fun change(id: Int, status: String) {
+        try {
+            sprints = setSprint(id, status)
+        } catch (e: Exception) {
+            toast = e.message ?: "The sprint is as it was."
+        }
+    }
+
+    return (
+        <div class="page">
+            <header class="page-head">
+                <h1>Sprints</h1>
+                <div class="head-actions">{projects().map { p -> <a href="/sprints?project=${p.code}" class={if (p.code == project.code) "chip active" else "chip"}>{p.code}</a> }}</div>
+            </header>
+            <div class="sprint-stack">
+                {sprints.map { s ->
+                    <section key={s.id} class="panel sprint">
+                        <div class="row-between">
+                            <div><h2>{s.name}</h2><p class="small muted">{s.goal} · {s.starts} to {s.ends}</p></div>
+                            <div class="row-gap">
+                                <span class="pill pill-${s.status}">{s.status}</span>
+                                {if (may && s.status == "planned") <button type="button" class="btn btn-sm btn-primary" onClick={{ change(s.id, "active") }}>Start</button> else null}
+                                {if (may && s.status == "active") <button type="button" class="btn btn-sm" onClick={{ change(s.id, "finished") }}>Finish</button> else null}
+                            </div>
+                        </div>
+                        <div class="progress-track"><div class="progress-fill" style="width:${if (s.total == 0) 0 else s.finished * 100 / s.total}%"></div></div>
+                        <div class="small muted">{s.finished} of {s.total} points are done</div>
+                        <div class="sprint-rows">
+                            {tasks.filter { it.sprintId == s.id }.map { t ->
+                                <div key={t.id} class="sprint-row"><span><span class="task-code">{t.code}</span> {t.title}</span><span class="pts-pill">{t.points} pts</span></div>
+                            }}
+                        </div>
+                    </section>
+                }}
+            </div>
+        </div>
+    )
+}

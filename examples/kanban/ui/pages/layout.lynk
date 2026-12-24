@@ -1,0 +1,47 @@
+import kanban.demoPeople
+import kanban.person
+import kanban.projects
+
+val menu = listOf(Triple("/", "◫", "Board"), Triple("/sprints", "⟳", "Sprints"), Triple("/team", "◎", "Team"), Triple("/insights", "◩", "Insights"), Triple("/jobs", "⚡", "Background jobs"))
+
+fun Layout(children: LynNode): LynNode {
+    val user = Auth.user()
+    val here = Page.path()
+    Page.title("SprintFlow")
+    Page.head("<link rel=\"stylesheet\" href=\"/style.css\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+
+    if (user == null || here == "/login") return <div class="app-shell auth-shell"><main class="main-area auth-main">{children}</main></div>
+    return (
+        <div class="app-shell">
+            <aside class="sidebar">
+                <div class="brand">
+                    <span class="brand-mark">SF</span>
+                    <div>
+                        <div class="brand-name">SprintFlow</div>
+                        <div class="brand-sub">Kanban in Lyn Kotlin</div>
+                    </div>
+                </div>
+                <div class="nav-section">Workspace</div>
+                <nav class="nav-list">
+                    {menu.map { (path, icon, title) ->
+                        <a href={path} class={if (here == path) "nav-item active" else "nav-item"}><span class="nav-ic">{icon}</span><span>{title}</span></a>
+                    }}
+                </nav>
+                <div class="nav-section">Projects</div>
+                <div class="proj-list">
+                    {projects().map { p ->
+                        <a href="/?project=${p.code}" class="proj-item">
+                            <span class="dot" style="background:${p.color}"></span>
+                            <span class="proj-name">{p.name}</span>
+                            <span class="proj-badge">{p.open}</span>
+                        </a>
+                    }}
+                </div>
+                <div class="sidebar-spacer"></div>
+                <SidebarControls me={person(user)} others={demoPeople()} />
+            </aside>
+            <main class="main-area">{children}</main>
+            <ToastBar />
+        </div>
+    )
+}

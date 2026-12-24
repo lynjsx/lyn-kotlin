@@ -1,0 +1,78 @@
+import kanban.*
+
+/** One task, to read, to change and to talk about. */
+fun TaskDrawer(task: Task, team: List<Person>, onChange: (Board) -> Unit, onClose: () -> Unit): LynNode {
+    var title by state(task.title)
+    var about by state(task.about)
+    var priority by state(task.priority)
+    var kind by state(task.kind)
+    var points by state(task.points)
+    var owner by state(task.ownerId ?: 0)
+    var said by state(emptyList<Comment>())
+    var loaded by state(false)
+    var draft by state("")
+    var problem by state("")
+
+    fun save() {
+        try {
+            onChange(saveTask(task.id, title, about, priority, kind, points, if (owner == 0) null else owner))
+            onClose()
+        } catch (e: Exception) {
+            problem = fieldErrors(e).values.firstOrNull() ?: e.message ?: "That wasn't saved."
+        }
+    }
+
+    fun remove() {
+        if (!Browser.confirm("Delete ${task.code}?")) return
+        try {
+            onChange(deleteTask(task.id))
+            onClose()
+        } catch (e: Exception) {
+            problem = e.message ?: "It is still there."
+        }
+    }
+
+    fun talk() {
+        try {
+            said = addComment(task.id, draft)
+            loaded = true
+            draft = ""
+        } catch (e: Exception) {
+            problem = e.message ?: "That wasn't sent."
+        }
+    }
+
+    return (
+        <div class="drawer-backdrop">
+            <div class="drawer-panel" role="dialog" aria-label={task.code}>
+                <div class="drawer-head"><strong>{task.code}</strong><button type="button" class="icon-btn" aria-label="Close" onClick={{ onClose() }}>×</button></div>
+                <div class="drawer-body">
+                    {if (problem != "") <div class="alert alert-danger" role="alert">{problem}</div> else null}
+                    <form class="stack" onSubmit={{ save() }}>
+                        <label class="field"><span>Title</span><input type="text" required value={title} onInput={{ e -> title = e.target.value }} /></label>
+                        <label class="field"><span>What it is about</span><textarea rows="3" value={about} onInput={{ e -> about = e.target.value }} /></label>
+                        <div class="form-grid-2">
+                            <label class="field"><span>Priority</span><select value={priority} onChange={{ e -> priority = e.target.value }}>{priorities.map { <option value={it}>{it}</option> }}</select></label>
+                            <label class="field"><span>Kind</span><select value={kind} onChange={{ e -> kind = e.target.value }}>{kinds.map { <option value={it}>{it}</option> }}</select></label>
+                            <label class="field"><span>Points</span><input type="number" min="0" max="100" value={points} onInput={{ e -> points = e.target.value.toIntOrNull() ?: 0 }} /></label>
+                            <label class="field"><span>Owner</span><select value={owner} onChange={{ e -> owner = e.target.value.toInt() }}><option value="0">Nobody</option>{team.map { <option value={it.id}>{it.name}</option> }}</select></label>
+                        </div>
+                        <div class="row-between">
+                            <button class="btn btn-primary save">Save</button>
+                            <button type="button" class="btn btn-danger" onClick={{ remove() }}>Delete</button>
+                        </div>
+                    </form>
+                    <hr class="sep" />
+                    <div class="drawer-section">
+                        <div class="row-between"><h3>Comments</h3>{if (!loaded) <button type="button" class="btn btn-sm load-comments" onClick={{ said = comments(task.id); loaded = true }}>Show {task.comments}</button> else null}</div>
+                        <div class="comment-list">{said.map { c -> <div key={c.id} class="comment-card"><strong>{c.who}</strong> <span class="small muted">{c.at}</span><p>{c.body}</p></div> }}</div>
+                        <form class="inline-form" onSubmit={{ talk() }}>
+                            <input type="text" placeholder="Say something" aria-label="Comment" value={draft} onInput={{ e -> draft = e.target.value }} />
+                            <button class="btn btn-sm" disabled={draft.isBlank()}>Send</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    )
+}

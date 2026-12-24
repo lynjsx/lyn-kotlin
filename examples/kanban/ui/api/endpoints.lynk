@@ -1,0 +1,39 @@
+import app.tasksAsCsv
+import kanban.*
+
+@Route("/api/health")
+@Public
+fun health() = mapOf("ok" to true, "app" to "kanban")
+
+@Route("/api/board")
+@Auth
+fun boardJson(): Board = boardOf(Page.query("project", "SFL"))
+
+@Route("/api/tasks")
+@Auth
+fun tasksJson() = mapOf("tasks" to boardOf(Page.query("project", "SFL")).tasks)
+
+@Route("/api/export.csv")
+@Permission("insights.export")
+fun exportCsv(): LynResponse {
+    val code = boardOf(Page.query("project", "SFL")).project.code
+    return csv(tasksAsCsv(code), "$code.csv")
+}
+
+@Route("/api/exports/{id}")
+@Permission("insights.export")
+fun exported(id: Int): LynResponse {
+    val row = Db.first("SELECT * FROM exports WHERE id = ?", id) ?: fail(404, "This export is gone.")
+    return csv(row.text("content"), row.text("project") + ".csv")
+}
+
+private fun csv(text: String, name: String): LynResponse {
+    val res = LynResponse.text(text, 200)
+    res.headers["Content-Type"] = "text/csv; charset=utf-8"
+    res.headers["Content-Disposition"] = "attachment; filename=\"$name\""
+    return res
+}
+
+@Route("/api/admin/users")
+@Permission("users.manage")
+fun usersJson() = mapOf("users" to people())

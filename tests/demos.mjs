@@ -1,5 +1,5 @@
 // The example apps: every page answers, and what people do in them works.
-import { example, serve, open, ask, check, same, done } from './lib.mjs';
+import { example, sleep, serve, open, ask, rpc, check, same, done } from './lib.mjs';
 
 const only = process.argv.slice(2);
 const wanted = name => !only.length || only.includes(name);
@@ -70,5 +70,125 @@ if (wanted('site')) {
   same(p.errors, [], 'site: no error');
   p.close();
   await s.stop();
+}
+
+const PRODUCTION = { APP_ENV: 'production', APP_KEY: 'a-key-that-only-this-test-knows-', DEMO_PASSWORD: 'only-for-this-test' };
+/** Calls a server function and looks at the status. */
+const called = async (s, fn, args, status, what, cookie) => {
+  const r = await rpc(s, fn, args, { cookie });
+  check(r.status === status, `${s.name}: ${what}`, `${fn}: ${r.status} ${r.text.slice(0, 300)}`);
+  return r;
+};
+
+if (wanted('kanban')) {
+  let s = await start('kanban');
+  await pages(s, ['/', '/?project=API', ['/?project=NONE', 404], '/sprints', '/team', '/insights', '/jobs', '/login', ['/nowhere', 404]]);
+  const jar = {};
+  const p = await open(s, '/', { jar });
+  const cards = () => p.all('.task-card').length, all = cards();
+  const column = n => p.all('.kanban-col')[n];
+  const titles = n => [...column(n).querySelectorAll('.card-title')].map(x => x.textContent);
+  check(all === 15, 'kanban: the cards', all);
+  await p.click('.kanban-col [title="Quick-add task"]');
+  await p.type('.quick-input', 'A task from the test');
+  await p.submit('.quick-form');
+  await p.until(() => cards() === all + 1, 'one card more');
+  same([titles(0).at(-1), p.find('.quick-form')], ['A task from the test', null], 'kanban: at the end of its column');
+  // Dragging: a card from the first column in front of the second card of the next one
+  const drag = async (card, to) => {
+    const data = { setData: () => {}, getData: () => '', effectAllowed: '', dropEffect: '' };
+    const send = async (el, type) => { const e = new p.window.Event(type, { bubbles: true, cancelable: true }); e.dataTransfer = data; el.dispatchEvent(e); await sleep(10); };
+    await send(card, 'dragstart');
+    await send(to(), 'dragover');
+    await send(to(), 'drop');
+  };
+  const moved = titles(0)[0], [first, second] = titles(1);
+  await drag(column(0).querySelector('.task-card'), () => column(1).querySelectorAll('.task-card')[1]);
+  await p.until(() => titles(1).length === 4, 'the card is in the next column');
+  same(titles(1).slice(0, 3), [first, moved, second], 'kanban: between the two cards');
+  await p.click(p.all('.chip').find(x => x.textContent === 'urgent'));
+  same(cards(), 2, 'kanban: only the urgent ones');
+  await p.click('.chip');
+  await p.type('.search-input', 'sfl-104');
+  same(cards(), 1, 'kanban: a search');
+  await p.click('.task-card');
+  await p.until(() => p.find('.drawer-panel'), 'the drawer of a card');
+  await p.click('.load-comments');
+  await p.until(() => p.find('.comment-card'), 'the comments');
+  await p.type('.inline-form input', 'A line <b>of</b> the test');
+  await p.submit('.inline-form');
+  await p.until(() => p.all('.comment-card').length === 2, 'one comment more');
+  same(p.all('.comment-card p')[1].textContent, 'A line <b>of</b> the test', 'kanban: a comment is text');
+  await p.type('.drawer-panel .field input', 'Another title');
+  await p.click('.drawer-panel .save');
+  await p.until(() => !p.find('.drawer-panel'), 'saved and closed');
+  same(p.text('.task-card .card-title'), 'Another title', 'kanban: the new title');
+  same(p.errors, [], 'kanban: no error');
+  p.close();
+
+  const n = await open(s, '/insights', { jar });
+  // The component that every language's Kanban has: a server function, and an if that follows its answer
+  const press = t => n.click(n.all('button').find(b => b.textContent.trim() === t));
+  await press('More');
+  await press('Check the size');
+  await n.until(() => n.text('main').includes('Fits in one sprint') && !n.text('main').includes('Task size:'), 'the answer in place of the form');
+  await press('Change');
+  for (let i = 0; i < 6; i++) await press('More');
+  await press('Check the size');
+  await n.until(() => n.text('main').includes('Split this task'), 'another answer for 8 points');
+  await press('Export tasks');
+  await n.until(() => n.find('a[href^="/api/exports/"]'), 'the export');
+  const file = await ask(s, n.find('a[href^="/api/exports/"]').getAttribute('href'));
+  check(/^code,title,status/.test(file.text) && /attachment; filename="SFL.csv"/.test(file.headers['content-disposition']), 'kanban: the file of the export', file.text.slice(0, 200));
+  same(n.errors, [], 'kanban: insights');
+  n.close();
+
+  const t = await open(s, '/team', { jar });
+  await t.submit('.new-person');
+  await t.until(() => t.all('.new-person .text-danger').length === 3, 'what is missing, at its field');
+  t.close();
+  const sp = await open(s, '/sprints', { jar });
+  await sp.click(sp.all('.sprint button').find(b => b.textContent === 'Start'));
+  await sp.until(() => /Finish the sprint/.test(sp.text('.toast')), 'one sprint at a time');
+  await sp.click(sp.all('.sprint button').find(b => b.textContent === 'Finish'));
+  await sp.until(() => sp.all('.pill-finished').length === 2, 'the sprint is finished');
+  sp.close();
+  await s.stop();
+
+  s = await start('kanban', { env: PRODUCTION });
+  for (const u of ['/', '/team', '/insights', '/sprints', '/jobs']) same((await ask(s, u, { headers: { accept: 'text/html' } })).status, 302, `kanban: ${u} asks for a sign-in in production`);
+  for (const u of ['/api/board', '/api/tasks', '/api/export.csv', '/api/exports/1', '/api/admin/users']) same((await ask(s, u)).status, 401, `kanban: ${u} without a sign-in`);
+  await called(s, 'switchUser', [1], 403, 'nobody signs in without a password in production');
+  const known = await rpc(s, 'signInUser', ['maya@sprintflow.io', 'demo1234']);
+  check(known.status === 401 && !known.cookie, 'kanban: the password that everybody knows is none in production', known.text);
+  await called(s, 'comments', [1], 401, 'the comments without a sign-in');
+  const maya = await called(s, 'signInUser', ['maya@sprintflow.io', PRODUCTION.DEMO_PASSWORD], 200, 'DEMO_PASSWORD is');
+  const lucas = await called(s, 'signInUser', ['lucas@sprintflow.io', PRODUCTION.DEMO_PASSWORD], 200, 'a member');
+  same((await ask(s, '/api/admin/users', { cookie: lucas.cookie })).status, 403, 'kanban: the list of accounts isn\'t for a member');
+  const users = await ask(s, '/api/admin/users', { cookie: maya.cookie });
+  check(users.status === 200 && !/password|pbkdf2/.test(users.text), 'kanban: for an admin, without the passwords', users.text.slice(0, 200));
+  await called(s, 'addPerson', ['Eve', 'eve@example.com', 'admin', 'x'], 403, 'a member makes no accounts', lucas.cookie);
+  await called(s, 'deleteTask', [1], 401, 'nor a guest deletes a task');
+  await called(s, 'deleteTask', [1], 403, 'nor a member', lucas.cookie);
+  await called(s, 'moveTask', [1, 6, 0], 404, 'a task stays in its project', lucas.cookie);
+  await s.stop();
+}
+
+// A public demo: DEMO_LOGIN=on shows the accounts and their password in production too, and only then
+if (wanted('kanban') || wanted('open')) {
+  const env = { ...PRODUCTION, DEMO_LOGIN: 'on' };
+  const s = await start('kanban', { env });
+  const p = await open(s, '/login');
+  check(p.all('.demo-btn').length === 6 && p.find('[type=password]').value === env.DEMO_PASSWORD, 'kanban: a public demo shows its accounts', p.find('[type=password]')?.value);
+  p.close();
+  const taken = await called(s, 'switchUser', [1], 200, 'one press takes an account of a public demo');
+  same((await ask(s, '/', { cookie: taken.cookie })).status, 200, 'kanban: and it is signed in');
+  same((await ask(s, '/', { headers: { accept: 'text/html' } })).status, 302, 'kanban: nobody is signed in unasked');
+  await s.stop();
+  const closed = await start('kanban', { env: PRODUCTION });
+  const q = await open(closed, '/login');
+  check(q.all('.demo-btn').length === 0 && q.find('[type=password]').value === '' && !q.html.includes(PRODUCTION.DEMO_PASSWORD), 'kanban: without DEMO_LOGIN the page shows neither');
+  q.close();
+  await closed.stop();
 }
 done('demos');

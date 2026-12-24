@@ -392,6 +392,13 @@ class Emit(private val script: Script) {
 
     /** The body behind =>. */
     fun function(fn: IrFunction, env: Env, f: Frame): String {
+        // A value with nothing but an initial value: @Shared val kinds = listOf("bug", "chore")
+        val p = (fn as? IrSimpleFunction)?.correspondingPropertySymbol?.owner
+        if (p != null && fn === p.getter && fn.origin == IrDeclarationOrigin.DEFAULT_PROPERTY_ACCESSOR && p.backingField != null && p.parentClassOrNull == null) {
+            if (p.isVar) no(fn, "a var is the server's own: it can change there at any time")
+            val v = ex(p.backingField!!.initializer?.expression ?: no(fn, "it has no value here"), env)
+            return if (f.temps.isEmpty()) (if (v.startsWith("{")) "($v)" else v) else "{${temps(f)} return $v; }"
+        }
         val all = (fn.body as? IrBlockBody)?.statements ?: (fn.body as? IrExpressionBody)?.let { listOf(it.expression) } ?: return "{}"
         val only = all.singleOrNull()
         if (only is IrReturn && only.returnTargetSymbol == fn.symbol && !needsStatements(only.value)) {
@@ -662,7 +669,8 @@ class Emit(private val script: Script) {
             if (r == null) {
                 (prop.backingField?.initializer?.expression as? IrConst)?.takeIf { prop.isConst }?.let { return constant(it) }
                 env.captures?.take(e, env.guards, prop.name.asString())?.let { return it }
-                no(e, "`${prop.name.asString()}` is the server's, and this code runs in the browser alone")
+                env.whole.function(f, e, env)?.let { (n, front) -> return "$n($front)" }
+                no(e, "`${prop.name.asString()}` is the server's, and this code runs in the browser alone. Mark it @Shared if the browser may compute it too (then everybody can read its code)")
             }
             if (env.handler && env.captures != null && chain(e, env)) env.captures.take(e, env.guards, path(e))?.let { return it }
             if (prop.fileOrNull != null || Types.kind(r.type) == 'O' || Types.kind(r.type) == 'A') return property(prop, ex(r, env), e, env)

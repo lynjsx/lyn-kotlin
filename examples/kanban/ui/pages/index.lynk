@@ -1,0 +1,141 @@
+import kanban.*
+
+@Page("/")
+@Auth
+fun Index(): LynNode {
+    val start = boardOf(Page.query("project", "SFL"))
+    val team = people()
+    val mayAdd = isAllowed("tasks.create")
+    var board by state(start)
+    var priority by state("")
+    var owner by state(0)
+    var search by state("")
+    var adding by state(0)
+    var title by state("")
+    var dragged by state(0)
+    var over by state(0)
+    var before by state(0)
+    var opened by state(0)
+    var toast by context("toast", "")
+
+    val shown = board.tasks.filter { t ->
+        (priority == "" || t.priority == priority) && (owner == 0 || t.ownerId == owner) &&
+            (search.isBlank() || t.title.contains(search.trim(), ignoreCase = true) || t.code.contains(search.trim(), ignoreCase = true))
+    }
+    val finished = board.columns.filter { it.done }.map { it.id }
+    val open = board.tasks.filter { it.columnId !in finished }
+    val detail = board.tasks.firstOrNull { it.id == opened }
+    Page.title("${start.project.name} · SprintFlow")
+
+    fun drop(columnId: Int) {
+        val id = dragged
+        val place = before
+        dragged = 0
+        over = 0
+        before = 0
+        if (id == 0 || id == place) return
+        try {
+            board = moveTask(id, columnId, place)
+        } catch (e: Exception) {
+            toast = e.message ?: "The task stays where it was."
+        }
+    }
+
+    fun add(columnId: Int) {
+        try {
+            board = addTask(columnId, title)
+            title = ""
+            adding = 0
+        } catch (e: Exception) {
+            toast = e.message ?: "The task wasn't added."
+        }
+    }
+
+    return (
+        <div class="page">
+            <header class="page-head">
+                <div>
+                    <div class="row-gap"><span class="proj-key-badge" style="background:${start.project.color}">{start.project.code}</span><h1>{start.project.name}</h1></div>
+                    <p class="muted">{start.project.about}</p>
+                </div>
+            </header>
+
+            <div class="kpi-strip">
+                <div class="kpi-card"><div class="kpi-label">Open tasks</div><div class="kpi-val">{open.size}</div><div class="kpi-sub">of {board.tasks.size}</div></div>
+                <div class="kpi-card"><div class="kpi-label">Points left</div><div class="kpi-val">{open.sumOf { it.points }}</div><div class="kpi-sub">of {board.tasks.sumOf { it.points }}</div></div>
+                <div class="kpi-card"><div class="kpi-label">Urgent</div><div class="kpi-val">{open.count { it.priority == "urgent" }}</div><div class="kpi-sub">still open</div></div>
+                <div class="kpi-card"><div class="kpi-label">Nobody's yet</div><div class="kpi-val">{open.count { it.ownerId == null }}</div><div class="kpi-sub">without an owner</div></div>
+            </div>
+
+            <div class="toolbar">
+                <div class="filter-group">
+                    <button type="button" class={if (priority == "") "chip active" else "chip"} onClick={{ priority = "" }}>All</button>
+                    {priorities.map { p -> <button key={p} type="button" class={if (priority == p) "chip active" else "chip"} onClick={{ priority = p }}><span class="prio-dot prio-$p"></span>{p}</button> }}
+                </div>
+                <div class="toolbar-right">
+                    <select class="compact-select" aria-label="Owner" value={owner} onChange={{ e -> owner = e.target.value.toInt() }}>
+                        <option value="0">Everybody</option>
+                        {team.map { <option key={it.id} value={it.id}>{it.name}</option> }}
+                    </select>
+                    <input type="search" class="search-input" placeholder="Search" aria-label="Search" value={search} onInput={{ e -> search = e.target.value }} />
+                </div>
+            </div>
+
+            <section class="kanban-board">
+                {board.columns.map { col ->
+                    <div
+                        key={col.id}
+                        class={"kanban-col" + (if (over == col.id) " drop-target" else "") + (if (col.most > 0 && board.tasks.count { it.columnId == col.id } > col.most) " wip-exceeded" else "")}
+                        onDragOver={{ e -> e.preventDefault(); over = col.id; before = 0 }}
+                        onDrop={{ e -> e.preventDefault(); drop(col.id) }}
+                    >
+                        <div class="col-head">
+                            <div class="row-gap">
+                                <span class="dot" style="background:${col.color}"></span>
+                                <h2 class="col-title">{col.name}</h2>
+                                <span class={if (col.most > 0 && board.tasks.count { it.columnId == col.id } > col.most) "col-count wip-warn" else "col-count"}>{shown.count { it.columnId == col.id }}{if (col.most > 0) "/${col.most}" else ""}</span>
+                            </div>
+                            {if (mayAdd) <button type="button" class="icon-btn" title="Quick-add task" onClick={{ adding = col.id; title = "" }}>+</button> else null}
+                        </div>
+                        {if (adding == col.id)
+                            <form class="quick-form" onSubmit={{ add(col.id) }}>
+                                <input type="text" class="quick-input" placeholder="What has to be done?" aria-label="Title" required value={title} onInput={{ e -> title = e.target.value }} />
+                                <div class="row-gap">
+                                    <button class="btn btn-sm btn-primary">Add</button>
+                                    <button type="button" class="btn btn-sm btn-ghost" onClick={{ adding = 0 }}>Cancel</button>
+                                </div>
+                            </form>
+                        else null}
+                        <div class="col-cards">
+                            {shown.filter { it.columnId == col.id }.map { t ->
+                                <article
+                                    key={t.id}
+                                    draggable="true"
+                                    class={"task-card prio-border-${t.priority}" + (if (dragged == t.id) " dragging" else "") + (if (before == t.id && dragged != t.id) " drop-before" else "")}
+                                    onClick={{ opened = t.id }}
+                                    onDragStart={{ e -> dragged = t.id; e.setDragData(t.code) }}
+                                    onDragOver={{ e -> e.preventDefault(); e.stopPropagation(); over = col.id; before = t.id }}
+                                    onDrop={{ e -> e.preventDefault(); e.stopPropagation(); drop(col.id) }}
+                                    onDragEnd={{ dragged = 0; over = 0; before = 0 }}
+                                >
+                                    <div class="card-top"><span class="task-code">{t.code}</span><span class="type-pill type-${t.kind}">{t.kind}</span></div>
+                                    <div class="card-title">{t.title}</div>
+                                    <div class="card-foot">
+                                        <div class="card-meta">
+                                            <span class="prio-dot prio-${t.priority}" title={t.priority}></span>
+                                            <span class="pts-pill">{t.points} pts</span>
+                                            {if (t.comments > 0) <span class="meta-tag">{t.comments} said</span> else null}
+                                        </div>
+                                        {team.firstOrNull { it.id == t.ownerId }?.let { <span class="mini-avatar" style="background:${it.color}" title={it.name}>{initials(it.name)}</span> }}
+                                    </div>
+                                </article>
+                            }}
+                            {if (shown.none { it.columnId == col.id }) <div class="empty-col">Drop a task here</div> else null}
+                        </div>
+                    </div>
+                }}
+            </section>
+            {if (detail != null) <TaskDrawer key={detail.id} task={detail} team={team} onChange={{ board = it }} onClose={{ opened = 0 }} /> else null}
+        </div>
+    )
+}

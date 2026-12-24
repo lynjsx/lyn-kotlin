@@ -1,0 +1,65 @@
+import kanban.*
+
+@Page("/team")
+@Auth
+fun Team(): LynNode {
+    val mayAdd = isAllowed("users.manage")
+    Page.title("Team · SprintFlow")
+
+    return (
+        <div class="page">
+            <header class="page-head"><div><h1>Team</h1><p class="muted">Points of the running sprints, against what everybody has room for</p></div></header>
+            <div class="team-grid">
+                {loads().map { (p, points, tasks) ->
+                    <section class="panel">
+                        <div class="row-gap">
+                            <div class="avatar" style="background:${p.color}">{initials(p.name)}</div>
+                            <div><strong>{p.name}</strong><div class="small muted">{p.title}</div></div>
+                        </div>
+                        <div class="util-bar-wrap">
+                            <div class="row-between small"><span>{points} of {p.capacity} points</span><span>{tasks} {if (tasks == 1) "task" else "tasks"}</span></div>
+                            <div class="progress-track"><div class={if (points > p.capacity) "progress-fill fill-danger" else "progress-fill"} style="width:${minOf(100, points * 100 / p.capacity)}%"></div></div>
+                        </div>
+                    </section>
+                }}
+            </div>
+            {if (mayAdd) <NewPerson /> else null}
+        </div>
+    )
+}
+
+/** A form that only admins see; the server asks again who it is. */
+fun NewPerson(): LynNode {
+    var name by state("")
+    var email by state("")
+    var role by state("member")
+    var password by state("")
+    var problems by state(mapOf<String, String>())
+    var toast by context("toast", "")
+
+    fun add() {
+        try {
+            addPerson(name, email, role, password)
+            toast = "$name can sign in now."
+            name = ""
+            email = ""
+            password = ""
+            problems = emptyMap()
+        } catch (e: Exception) {
+            problems = fieldErrors(e).ifEmpty { mapOf("name" to (e.message ?: "That didn't work.")) }
+        }
+    }
+
+    return (
+        <form class="panel new-person" onSubmit={{ add() }}>
+            <h2>New account</h2>
+            <div class="form-grid-2">
+                <label class="field"><span>Name</span><input type="text" value={name} onInput={{ e -> name = e.target.value }} />{problems["name"]?.let { <small class="text-danger">{it}</small> }}</label>
+                <label class="field"><span>Email</span><input type="email" value={email} onInput={{ e -> email = e.target.value }} />{problems["email"]?.let { <small class="text-danger">{it}</small> }}</label>
+                <label class="field"><span>Role</span><select value={role} onChange={{ e -> role = e.target.value }}><option value="member">Member</option><option value="lead">Lead</option><option value="admin">Admin</option></select></label>
+                <label class="field"><span>Password</span><input type="password" autocomplete="new-password" value={password} onInput={{ e -> password = e.target.value }} />{problems["password"]?.let { <small class="text-danger">{it}</small> }}</label>
+            </div>
+            <div><button class="btn btn-primary">Add</button></div>
+        </form>
+    )
+}

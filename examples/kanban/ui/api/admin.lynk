@@ -1,0 +1,35 @@
+import app.snapshot
+import kanban.*
+
+@Admin(group = "Dashboard", type = Admin.STATS, title = "The board", order = 1)
+fun adminNumbers() = mapOf(
+    "Open tasks" to projects().sumOf { it.open },
+    "Late" to overdue(),
+    "People" to people().size,
+    "Exports" to Db.first("SELECT count(*) AS n FROM exports")!!.int("n"),
+)
+
+@Admin(group = "Dashboard", type = Admin.CHART, title = "Tasks by priority", order = 2)
+fun adminByPriority() = Db.query("SELECT priority AS label, count(*) AS value FROM tasks GROUP BY priority ORDER BY value DESC")
+
+@Admin(group = "People", type = Admin.TABLE, title = "Accounts", order = 3)
+fun adminAccounts() = people().map { mapOf("id" to it.id, "name" to it.name, "role" to it.role, "title" to it.title, "capacity" to it.capacity) }
+
+@Admin(group = "People", type = Admin.FORM, title = "New account", order = 4, fields = [
+    Admin.Field(name = "role", label = "Role", options = ["member=Member", "lead=Lead", "admin=Admin"]),
+    Admin.Field(name = "password", type = "password", help = "At least 8 characters"),
+])
+fun adminNewAccount(name: String, email: String, role: String, password: String): String {
+    addPerson(name, email, role, password)
+    return "$name can sign in now."
+}
+
+@Admin(group = "Work", type = Admin.LOG, title = "What happened", order = 5)
+fun adminLog() = events(50).map { mapOf("time" to it.at, "level" to "info", "message" to "${it.who} ${it.what}") }
+
+@Admin(group = "Work", type = Admin.ACTION, title = "Count the sprints of today", order = 6)
+fun adminCount(): String {
+    val running = Db.query("SELECT id FROM sprints WHERE status = 'active'")
+    for (s in running) snapshot(s["id"])
+    return "${running.size} sprints counted."
+}

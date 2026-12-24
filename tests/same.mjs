@@ -5,6 +5,7 @@ import { app, check, done, open, same, serve } from './lib.mjs';
 
 // The names are state: see STATE. Text, numbers, lists and maps as Kotlin has them
 const TEXT = [
+  'sizes', 'sizes.map { it.lowercase() }', 'prices["M"]', 'half', 'mapOf<String, Int>().ifEmpty { prices }.size', 'prices.ifEmpty { mapOf("X" to 1) }.size',
   'text', 'empty', 'n', 'dec', 'neg', 'big', 'none', 'c', 'mood', 'n + 1', 'n * n', 'n - 100', 'n / 2', '-7 / 2', '-7 % 3', 'n % 4', '-n', 'MAX + 1', 'MAX * 2', 'MAX * MAX', 'MIN - 1', 'n * dec', 'dec / 2', '7.0 / 2', '1.0', '2.50', '0.1 + 0.2', '1e21', '1e7', '12345678.9',
   '0.000001', '1.0 / 0', '0.0 / 0', '-1.0 / 0', '100.0 * 3', 'n.toDouble()', 'dec.toInt()', '(-2.7).toInt()', '1e12.toInt()', 'big + 1', 'big * big', 'huge + 1', 'huge * 2', 'huge / 10', 'huge % 7', '-huge', 'huge.toInt()', 'n.toLong() * 3000000000L', '5L / 2', '-5L / 2', '-5L % 3', 'huge.toString().length',
   'n shl 3', '-n shr 1', '-n ushr 28', 'n and 3', 'n or 8', 'n xor 5', 'n.inv()', 'c + 1', "c - 'a'", 'c.code', 'c.isLetter()', 'c.uppercaseChar()', "'7'.digitToInt() + 1", '97.toChar()', 'n.toString(2)', '255.toString(16)',
@@ -35,6 +36,9 @@ enum class Mood(val label: String) { GOOD("Good & well"), BAD("Bad") }
 const val MAX = Int.MAX_VALUE
 const val MIN = Int.MIN_VALUE
 
+@Shared val sizes = listOf("S", "M", "L")
+@Shared val prices = mapOf("S" to 3, "M" to 4)
+@Shared val half: Double get() = 1.0 / 2
 @Shared fun doubled(x: Int): Int = x * 2
 @Shared fun greet(name: String, times: Int = 2) = List(times) { "Hi $name" }.joinToString()
 @Shared fun for_(n: Int): LynNode = <u>{n}</u>

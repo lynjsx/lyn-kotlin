@@ -55,7 +55,7 @@ bin/lynk dev ../my-app
 ```
 
 Then open http://127.0.0.1:8080. A change in a file is on the page a moment later. To see an example instead:
-`bin/lynk dev examples/board` or `bin/lynk dev examples/site`.
+`bin/lynk dev examples/kanban`, or `board` or `site` in its place.
 
 `bin/lynk help` lists the commands. Among them:
 

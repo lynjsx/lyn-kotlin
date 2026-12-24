@@ -1,0 +1,27 @@
+/** What the planning rules say about a task of this size. */
+@Rpc
+@Public
+fun checkTaskSize(points: Int): String = if (points >= 8) "Split this task" else "Fits in one sprint"
+
+/** Asks the server and shows the answer: the if follows the state in the browser. */
+fun SizeCheck(): LynNode {
+    var points by state(1)
+    var answer by state("")
+
+    return (
+        <div class="panel" style="margin-top:16px">
+            {if (answer != "")
+                <div>
+                    <strong>{answer}</strong>
+                    {" "}<button type="button" class="btn btn-sm" onClick={{ answer = "" }}>Change</button>
+                </div>
+            else
+                <div>
+                    <strong>Task size:</strong> {points} points
+                    {" "}<button type="button" class="btn btn-sm" disabled={points <= 1} onClick={{ points-- }}>Less</button>
+                    {" "}<button type="button" class="btn btn-sm" onClick={{ points++ }}>More</button>
+                    {" "}<button type="button" class="btn btn-sm btn-primary" onClick={{ answer = checkTaskSize(points) }}>Check the size</button>
+                </div>}
+        </div>
+    )
+}

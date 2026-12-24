@@ -1,0 +1,110 @@
+package kanban
+
+data class Project(val id: Int, val code: String, val name: String, val about: String, val color: String, val open: Int)
+data class Column(val id: Int, val name: String, val color: String, val most: Int, val done: Boolean)
+data class Task(
+    val id: Int, val code: String, val title: String, val about: String, val priority: String, val kind: String, val points: Int,
+    val ownerId: Int?, val due: String, val columnId: Int, val sprintId: Int?, val comments: Int,
+)
+data class Comment(val id: Int, val who: String, val body: String, val at: String)
+data class Board(val project: Project, val columns: List<Column>, val tasks: List<Task>)
+
+@Shared val priorities = listOf("urgent", "high", "medium", "low")
+@Shared val kinds = listOf("feature", "bug", "chore", "spike")
+
+fun projects(): List<Project> = Db.query("""SELECT p.*, (SELECT count(*) FROM tasks t JOIN columns c ON c.id = t.column_id WHERE t.project_id = p.id AND c.done = 0) AS open
+    FROM projects p ORDER BY p.id""").map { Project(it.int("id"), it.text("code"), it.text("name"), it.text("about"), it.text("color"), it.int("open")) }
+
+fun task(r: Row) = Task(r.int("id"), r.text("code"), r.text("title"), r.text("about"), r.text("priority"), r.text("kind"), r.int("points"),
+    r.intOrNull("owner_id"), r.text("due"), r.int("column_id"), r.intOrNull("sprint_id"), r.int("comments"))
+
+fun tasksOf(project: Int): List<Task> = Db.query("""SELECT t.*, (SELECT count(*) FROM comments WHERE task_id = t.id) AS comments FROM tasks t
+    JOIN columns c ON c.id = t.column_id WHERE t.project_id = ? ORDER BY c.position, t.position, t.id""", project).map(::task)
+
+fun boardOf(code: String): Board {
+    val project = projects().firstOrNull { it.code == code } ?: fail(404, "There is no project $code.")
+    val columns = Db.query("SELECT * FROM columns WHERE project_id = ? ORDER BY position", project.id)
+        .map { Column(it.int("id"), it.text("name"), it.text("color"), it.int("most"), it.bool("done")) }
+    return Board(project, columns, tasksOf(project.id))
+}
+
+private fun taskRow(id: Int): Row = Db.first("SELECT t.*, p.code AS project FROM tasks t JOIN projects p ON p.id = t.project_id WHERE t.id = ?", id) ?: fail(404, "This task is gone.")
+
+@Rpc
+@Auth
+fun loadBoard(project: String): Board = boardOf(project)
+
+@Rpc
+@Permission("tasks.create")
+fun addTask(columnId: Int, title: String): Board {
+    val clean = title.trim()
+    if (clean == "" || clean.length > 160) fail(422, "A task needs a title of up to 160 characters.")
+    val column = Db.first("SELECT c.*, p.code FROM columns c JOIN projects p ON p.id = c.project_id WHERE c.id = ?", columnId) ?: fail(404, "This column is gone.")
+    val project = column.int("project_id")
+    Db.transaction {
+        // The number is taken first: two people who add a task at the same time get two numbers
+        Db.run("UPDATE projects SET next_number = next_number + 1 WHERE id = ?", project)
+        val code = "${column.text("code")}-${Db.first("SELECT next_number - 1 AS n FROM projects WHERE id = ?", project)!!.int("n")}"
+        Db.insert("tasks", "project_id" to project, "column_id" to columnId, "code" to code, "title" to clean, "priority" to "medium", "kind" to "feature", "points" to 1,
+            "owner_id" to Auth.id(), "position" to Db.first("SELECT coalesce(max(position), -1) + 1 AS n FROM tasks WHERE column_id = ?", columnId)!!.int("n"))
+        note("added $code to ${column.text("name")}")
+    }
+    return boardOf(column.text("code"))
+}
+
+/** Puts a task into a column, before another one or, with 0, at the end. */
+@Rpc
+@Permission("tasks.edit")
+fun moveTask(id: Int, columnId: Int, before: Int): Board {
+    val row = taskRow(id)
+    val column = Db.first("SELECT * FROM columns WHERE id = ? AND project_id = ?", columnId, row.int("project_id")) ?: fail(404, "This column is gone.")
+    Db.transaction {
+        val order = Db.query("SELECT id FROM tasks WHERE column_id = ? AND id <> ? ORDER BY position, id", columnId, id).map { it.int("id") }.toMutableList()
+        val at = order.indexOf(before)
+        order.add(if (at < 0) order.size else at, id)
+        order.forEachIndexed { i, task -> Db.run("UPDATE tasks SET column_id = ?, position = ? WHERE id = ?", columnId, i, task) }
+        if (columnId != row.int("column_id")) note("moved ${row.text("code")} to ${column.text("name")}")
+    }
+    return boardOf(row.text("project"))
+}
+
+@Rpc
+@Permission("tasks.edit")
+fun saveTask(id: Int, title: String, about: String, priority: String, kind: String, points: Int, ownerId: Int?): Board {
+    val row = taskRow(id)
+    validate(mapOf("title" to title.trim(), "about" to about, "priority" to priority, "kind" to kind, "points" to points), mapOf(
+        "title" to "required|string|max:160", "about" to "string|max:4000", "priority" to "in:" + priorities.joinToString(","),
+        "kind" to "in:" + kinds.joinToString(","), "points" to "integer|min:0|max:100",
+    ))
+    if (ownerId != null && Db.first("SELECT id FROM users WHERE id = ?", ownerId) == null) fail(422, "There is no such person.")
+    Db.update("tasks", id, "title" to title.trim(), "about" to about.trim(), "priority" to priority, "kind" to kind, "points" to points, "owner_id" to ownerId)
+    note("changed ${row.text("code")}")
+    return boardOf(row.text("project"))
+}
+
+@Rpc
+@Permission("tasks.delete")
+fun deleteTask(id: Int): Board {
+    val row = taskRow(id)
+    Db.transaction {
+        Db.run("DELETE FROM comments WHERE task_id = ?", id)
+        Db.delete("tasks", id)
+        note("deleted ${row.text("code")}")
+    }
+    return boardOf(row.text("project"))
+}
+
+@Rpc
+@Auth
+fun comments(taskId: Int): List<Comment> = Db.query("""SELECT c.*, u.name FROM comments c JOIN users u ON u.id = c.user_id WHERE c.task_id = ? ORDER BY c.id""", taskId)
+    .map { Comment(it.int("id"), it.text("name"), it.text("body"), it.text("created_at")) }
+
+@Rpc
+@Permission("tasks.edit")
+fun addComment(taskId: Int, body: String): List<Comment> {
+    taskRow(taskId)
+    val clean = body.trim()
+    if (clean == "" || clean.length > 2000) fail(422, "A comment has 1 to 2000 characters.")
+    Db.insert("comments", "task_id" to taskId, "user_id" to Auth.id(), "body" to clean)
+    return comments(taskId)
+}

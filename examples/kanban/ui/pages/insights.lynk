@@ -1,0 +1,75 @@
+import kanban.*
+
+@Page("/insights")
+@Permission("insights.view")
+fun Insights(): LynNode {
+    val project = boardOf(Page.query("project", "SFL")).project
+    val shares = byPriority(project.id)
+    val plan = LynSchedule.tasks().map { it.name() to it.expression() }
+    var days by state(burndown(project.id))
+    var export by state<Export?>(null)
+    var toast by context("toast", "")
+    Page.title("Insights · ${project.code}")
+
+    return (
+        <div class="page">
+            <header class="page-head">
+                <div>
+                    <div class="row-gap"><span class="proj-key-badge" style="background:${project.color}">{project.code}</span><h1>Insights</h1></div>
+                    <p class="muted">How the work is spread, what is left of the sprint, and what happened</p>
+                </div>
+                <div class="head-actions">
+                    {projects().map { p -> <a href="/insights?project=${p.code}" class={if (p.code == project.code) "chip active" else "chip"}>{p.code}</a> }}
+                    <button type="button" class="btn btn-ghost" onClick={{ days = takeSnapshot(project.code); toast = "The sprint of today is written down." }}>Count today</button>
+                    {if (isAllowed("insights.export")) <button type="button" class="btn btn-primary" onClick={{ export = startExport(project.code) }}>Export tasks</button> else null}
+                </div>
+            </header>
+
+            {export?.let { x ->
+                <div class="alert alert-ok row-between">
+                    <span>Export: {x.status}, {x.percent} %</span>
+                    {if (x.file > 0) <a class="btn btn-sm btn-primary" href="/api/exports/${x.file}" data-reload="true">Download</a> else null}
+                </div>
+            }}
+
+            <div class="two-col">
+                <section class="panel">
+                    <h2>By priority</h2>
+                    <div class="bar-list">
+                        {shares.map { s ->
+                            <div class="bar-row">
+                                <div class="row-between small"><strong>{s.name}</strong><span>{s.count} ({s.percent}%)</span></div>
+                                <div class="progress-track"><div class="progress-fill prio-bg-${s.name}" style="width:${s.percent}%"></div></div>
+                            </div>
+                        }}
+                    </div>
+                </section>
+                <section class="panel">
+                    <h2>What runs by itself</h2>
+                    <div class="cron-list">
+                        {plan.map { (name, time) -> <div class="cron-row"><div class="row-between"><strong>{name}</strong><code class="cron-expr">{time}</code></div></div> }}
+                    </div>
+                </section>
+            </div>
+
+            <section class="panel">
+                <h2>Points left in the sprint</h2>
+                {if (days.isEmpty()) <p class="small muted">Nothing has been counted yet.</p> else null}
+                <div class="bar-list burndown">
+                    {days.map { d ->
+                        <div key={d.day} class="bar-row">
+                            <div class="row-between small"><strong>{d.day}</strong><span>{d.remaining} of {d.total}</span></div>
+                            <div class="progress-track"><div class="progress-fill" style="width:${if (d.total == 0) 0 else d.remaining * 100 / d.total}%"></div></div>
+                        </div>
+                    }}
+                </div>
+            </section>
+
+            <section class="panel">
+                <h2>What happened</h2>
+                <div class="activity-list">{events(12).map { <div class="activity-row"><span><strong>{it.who}</strong> {it.what}</span><span class="small muted">{it.at}</span></div> }}</div>
+            </section>
+            <SizeCheck />
+        </div>
+    )
+}

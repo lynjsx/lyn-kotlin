@@ -1,0 +1,53 @@
+package kanban
+
+import app.Demo
+
+data class Person(val id: Int, val name: String, val role: String, val title: String, val color: String, val capacity: Int)
+
+/** MC for Maya Chen. */
+@Shared
+fun initials(name: String): String = name.split(' ').filter { it != "" }.take(2).joinToString("") { it.take(1).uppercase() }
+
+fun person(r: Row) = Person(r.int("id"), r.text("name"), r.text("role"), r.text("title"), r.text("color"), r.int("capacity"))
+
+fun people(): List<Person> = Db.query("SELECT * FROM users ORDER BY id").map(::person)
+
+/** The accounts that the sign-in page and the sidebar offer. In production nobody sees them, unless it is a public demo. */
+fun demoPeople(): List<Person> = if (Demo.open) people() else emptyList()
+
+/** Written into the list of what happened. */
+fun note(what: String) { Db.insert("activity", "who" to (Auth.user()?.text("name") ?: "Somebody"), "what" to what) }
+
+@Rpc
+@Public
+@RateLimit(10)
+fun signInUser(email: String, password: String) {
+    val user = Auth.attempt(email.trim().lowercase(), password) ?: fail(401, "Invalid email or password.")
+    Auth.signIn(user)
+}
+
+/** Takes an account of the demo without a password. */
+@Rpc
+@Public
+@RateLimit(30)
+fun switchUser(id: Int) {
+    if (!Demo.open) fail(403, "Sign in with your email and password.")
+    Auth.signIn(Db.first("SELECT * FROM users WHERE id = ?", id) ?: fail(404, "There is no such account."))
+}
+
+@Rpc
+@Public
+fun signOutUser() { Auth.signOut() }
+
+@Rpc
+@Permission("users.manage")
+fun addPerson(name: String, email: String, role: String, password: String): List<Person> {
+    val clean = validate(
+        mapOf("name" to name.trim(), "email" to email.trim().lowercase(), "role" to role, "password" to password),
+        mapOf("name" to "required|string|max:80", "email" to "required|email|max:200", "role" to "required|in:admin,lead,member", "password" to "required|string|min:8|max:200"),
+    )
+    if (Db.first("SELECT id FROM users WHERE email = ?", clean["email"]) != null) fail(422, "There is an account with this email already.")
+    Db.insert("users", "name" to clean["name"], "email" to clean["email"], "password" to Auth.hashPassword(password), "role" to role, "title" to "New here", "color" to "#475569", "capacity" to 16)
+    note("added ${clean["name"]}")
+    return people()
+}

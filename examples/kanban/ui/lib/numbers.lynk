@@ -1,0 +1,78 @@
+package kanban
+
+import app.snapshot
+import java.time.LocalDate
+
+data class Sprint(val id: Int, val name: String, val goal: String, val starts: String, val ends: String, val status: String, val total: Int, val finished: Int)
+data class Share(val name: String, val count: Int, val percent: Int)
+data class Day(val day: String, val remaining: Int, val total: Int)
+data class Event(val id: Int, val who: String, val what: String, val at: String)
+data class Load(val person: Person, val points: Int, val tasks: Int)
+
+fun sprintsOf(project: Int): List<Sprint> = Db.query("""SELECT s.*, coalesce(sum(t.points), 0) AS total, coalesce(sum(CASE WHEN c.done = 1 THEN t.points END), 0) AS finished
+    FROM sprints s LEFT JOIN tasks t ON t.sprint_id = s.id LEFT JOIN columns c ON c.id = t.column_id WHERE s.project_id = ? GROUP BY s.id ORDER BY s.starts DESC""", project)
+    .map { Sprint(it.int("id"), it.text("name"), it.text("goal"), it.text("starts"), it.text("ends"), it.text("status"), it.int("total"), it.int("finished")) }
+
+@Rpc
+@Permission("sprints.manage")
+fun setSprint(id: Int, status: String): List<Sprint> {
+    if (status !in listOf("active", "finished")) fail(422, "A sprint is started or finished.")
+    val sprint = Db.first("SELECT * FROM sprints WHERE id = ?", id) ?: fail(404, "There is no such sprint.")
+    if (status == "active" && Db.first("SELECT id FROM sprints WHERE project_id = ? AND status = 'active'", sprint["project_id"]) != null) fail(409, "Finish the sprint that is running first.")
+    Db.transaction {
+        // What isn't done goes back to the backlog
+        if (status == "finished") {
+            snapshot(id)
+            Db.run("UPDATE tasks SET sprint_id = NULL WHERE sprint_id = ? AND column_id IN (SELECT id FROM columns WHERE done = 0)", id)
+        }
+        Db.update("sprints", id, "status" to status)
+        note(if (status == "active") "started ${sprint.text("name")}" else "finished ${sprint.text("name")}")
+    }
+    return sprintsOf(sprint.int("project_id"))
+}
+
+fun byPriority(project: Int): List<Share> {
+    val counts = Db.query("SELECT priority, count(*) AS n FROM tasks WHERE project_id = ? GROUP BY priority", project).associate { it.text("priority") to it.int("n") }
+    val all = counts.values.sum()
+    return priorities.map { Share(it, counts[it] ?: 0, if (all == 0) 0 else (counts[it] ?: 0) * 100 / all) }
+}
+
+fun burndown(project: Int): List<Day> = Db.query("""SELECT n.* FROM snapshots n JOIN sprints s ON s.id = n.sprint_id WHERE s.project_id = ? AND s.status = 'active' ORDER BY n.day""", project)
+    .map { Day(it.text("day"), it.int("remaining"), it.int("total")) }
+
+@Rpc
+@Permission("insights.view")
+fun takeSnapshot(project: String): List<Day> {
+    val id = projects().firstOrNull { it.code == project }?.id ?: fail(404, "There is no project $project.")
+    for (s in sprintsOf(id).filter { it.status == "active" }) snapshot(s.id)
+    return burndown(id)
+}
+
+fun events(limit: Int): List<Event> = Db.query("SELECT * FROM activity ORDER BY id DESC LIMIT ?", limit).map { Event(it.int("id"), it.text("who"), it.text("what"), it.text("created_at")) }
+
+fun loads(): List<Load> {
+    val open = Db.query("""SELECT t.owner_id, sum(t.points) AS points, count(*) AS tasks FROM tasks t JOIN columns c ON c.id = t.column_id JOIN sprints s ON s.id = t.sprint_id
+        WHERE c.done = 0 AND s.status = 'active' GROUP BY t.owner_id""").associateBy { it.int("owner_id") }
+    return people().map { p -> Load(p, open[p.id]?.int("points") ?: 0, open[p.id]?.int("tasks") ?: 0) }
+}
+
+fun overdue(): Int = Db.first("SELECT count(*) AS n FROM tasks t JOIN columns c ON c.id = t.column_id WHERE c.done = 0 AND t.due < ?", LocalDate.now().toString())!!.int("n")
+
+/** An export runs in the queue; the page asks for its progress. */
+data class Export(val job: String, val percent: Int, val status: String, val file: Int)
+
+@Rpc
+@Permission("insights.export")
+fun startExport(project: String): Export {
+    if (projects().none { it.code == project }) fail(404, "There is no project $project.")
+    val job = LynQueue.dispatch("export-tasks", mapOf("project" to project))
+    LynQueue.workNext() // a small demo has no worker of its own beside it; a real app runs `lynk queue:work`
+    return exportOf(job)
+}
+
+fun exportOf(job: String): Export {
+    val p = LynQueue.progress(job) ?: fail(404, "There is no such job.")
+    val status = p["status"].toString()
+    val file = if (status == "completed") Db.first("SELECT max(id) AS id FROM exports")!!.int("id") else 0
+    return Export(job, (p["percent"] as? Number)?.toInt() ?: 0, status, file)
+}

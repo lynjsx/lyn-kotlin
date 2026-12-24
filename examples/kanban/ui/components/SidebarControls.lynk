@@ -1,0 +1,44 @@
+import kanban.Person
+import kanban.initials
+import kanban.signOutUser
+import kanban.switchUser
+
+/** Who is signed in, and in a demo the other accounts to take. */
+fun SidebarControls(me: Person, others: List<Person>): LynNode {
+    var open by state(false)
+    var toast by context("toast", "")
+
+    fun take(id: Int) {
+        try {
+            switchUser(id)
+            Browser.navigate("/", reload = true)
+        } catch (e: Exception) {
+            toast = e.message ?: "That didn't work."
+        }
+    }
+
+    return (
+        <div class="persona-box">
+            <div class="persona-row">
+                <div class="avatar" style="background:${me.color}">{initials(me.name)}</div>
+                <div class="persona-meta">
+                    <div class="persona-name">{me.name}</div>
+                    <div class="persona-role">{me.title}</div>
+                </div>
+            </div>
+            <div class="persona-actions">
+                {if (others.isNotEmpty()) <button type="button" class="btn btn-sm btn-ghost" onClick={{ open = !open }}>{if (open) "Close" else "Switch"}</button> else null}
+                <button type="button" class="btn btn-sm btn-ghost" onClick={{ signOutUser(); Browser.navigate("/login", reload = true) }}>Sign out</button>
+            </div>
+            {if (open)
+                <div class="persona-list">
+                    {others.map { p ->
+                        <button key={p.id} type="button" class={if (p.id == me.id) "persona-opt current" else "persona-opt"} onClick={{ take(p.id) }}>
+                            <span>{p.name}</span><span class="muted">{p.role}</span>
+                        </button>
+                    }}
+                </div>
+            else null}
+        </div>
+    )
+}

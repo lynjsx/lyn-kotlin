@@ -607,7 +607,7 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
                 is IrWhen -> if (placeable(x)) { for (br in x.branches) place(br.result); return }
                 is IrBlock -> if (placeable(x)) { place(x.statements.last() as IrExpression); return }
             }
-            throw Unsupported(e, "What a component returns is markup: put this into an element, or into <>...</>")
+            throw Unsupported(e, "What a component returns is markup: put this into an element or into <>...</>, or return early: if (...) return null")
         }
 
         private fun markup(list: MutableList<IrStatement>) {

@@ -242,7 +242,7 @@ class Front(text: String, file: String, private val defaultPackage: String) {
         }
         val plain = name.text.trim('`')
         val markup = t.op("=") && lex.next(t.end).let { it.op("<") || (it.op("(") && lex.next(it.end).op("<")) }
-        val component = returns == "LynNode" || (returns == "" && markup)
+        val component = returns.removeSuffix("?") == "LynNode" || (returns == "" && markup)
         val d = Declared(plain, name.pos, component && plain[0].isUpperCase(), annotations, params, returns, private, docBefore(declStart))
         for (other in functions) if (other.name == plain && other.component && d.component) src.fail(name.pos, "Two components are called $plain in this file (the other one is in line ${src.line(other.pos)})")
         functions.add(d)
