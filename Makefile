@@ -11,7 +11,10 @@ JAVA_SOURCES := $(shell find server/java -name '*.java')
 KOTLIN_SOURCES := $(shell find src -name '*.kt')
 RESOURCES := $(shell find server/resources resources runtime/dist -type f)
 
-.PHONY: all test clean runtime
+# One suite: make test-core. They need Node and jsdom: npm ci
+SUITES := core same secrets language cli demos
+
+.PHONY: all test clean runtime $(SUITES:%=test-%)
 all: build/lynk.jar
 
 build/kotlinc.zip:
@@ -41,6 +44,16 @@ build/lynk.jar: build/.server build/.kotlin $(RESOURCES)
 	$(JAR) cf $@ -C build/jar .
 	rm -rf build/jar
 	echo "$(LYNK_KOTLIN)" > build/kotlin-home
+
+test: all
+	$(MAKE) -j2 $(SUITES:%=test-%)
+
+$(SUITES:%=test-%): test-%: build/lynk.jar
+	node tests/$*.mjs
+
+# After a change in runtime/*.js: the files that pages load
+runtime:
+	node runtime/build.mjs
 
 clean:
 	rm -rf build

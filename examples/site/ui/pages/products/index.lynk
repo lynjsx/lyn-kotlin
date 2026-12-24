@@ -1,0 +1,30 @@
+import java.net.URLEncoder
+import shop.catalog
+import shop.money
+
+fun Products(): LynNode {
+    val q = Page.query("q").trim()
+    val found = catalog.filter { q in it.name || it.name.contains(q, ignoreCase = true) }
+    val list = if (Page.query("sort") == "price") found.sortedBy { it.price } else found.sortedBy { it.name }
+    val search = if (q == "") "" else "q=" + URLEncoder.encode(q, "UTF-8")
+    Page.title(if (q == "") "Products" else "Products matching $q")
+
+    return (
+        <section>
+            <h1>Products</h1>
+            <div class="tabs">
+                <a href="/products?$search">By name</a>
+                <a href="/products?sort=price&$search">By price</a>
+            </div>
+            <ul class="products">
+                {list.map {
+                    <li>
+                        <a href="/products/${it.sku}">{it.name}</a>
+                        <span>{money(it.price)}</span>
+                    </li>
+                }}
+            </ul>
+            {if (list.isEmpty()) <p>No products match “{q}”.</p> else null}
+        </section>
+    )
+}

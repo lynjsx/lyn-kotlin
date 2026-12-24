@@ -1,0 +1,5 @@
+import board.Person
+
+fun Avatar(person: Person?): LynNode {
+    return (<span class="avatar" title={person?.name ?: "Nobody"}>{person?.initials ?: "?"}</span>)
+}

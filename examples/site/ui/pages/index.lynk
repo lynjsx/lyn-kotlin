@@ -1,0 +1,14 @@
+fun Home(): LynNode {
+    Page.title("Tea shop")
+
+    return (
+        <section>
+            <h1>Welcome</h1>
+            <p>Tea, and things to make it in.</p>
+            <form action="/products">
+                <input name="q" placeholder="Search products" aria-label="Search products" />
+                {" "}<button>Search</button>
+            </form>
+        </section>
+    )
+}

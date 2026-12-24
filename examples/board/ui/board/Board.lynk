@@ -1,0 +1,103 @@
+package board
+
+/** A whole board that lives in the browser: nothing here asks the server after the page is there. */
+fun Board(initial: List<Task>, team: List<Person>): LynNode {
+    var tasks by state(initial)
+    var sortBy by state("added")
+    var hideDone by state(false)
+    var draft by state("")
+    var open by state(setOf<Int>())
+    var ticks by state(setOf<String>())
+
+    val shown = tasks
+        .filter { !hideDone || !it.done }
+        .let { list ->
+            when (sortBy) {
+                "points" -> list.sortedByDescending { it.points }
+                "title" -> list.sortedBy { it.title.lowercase() }
+                else -> list.sortedBy { it.id }
+            }
+        }
+    val left = tasks.filter { !it.done }
+
+    fun change(id: Int, with: (Task) -> Task) {
+        tasks = tasks.map { if (it.id == id) with(it) else it }
+    }
+
+    fun add() {
+        val title = draft.trim()
+        if (title == "") return
+        val id = (tasks.maxOfOrNull { it.id } ?: 0) + 1
+        tasks = tasks + Task(id, title, 2, id % team.size + 1, steps = listOf("Plan", "Build", "Review"))
+        draft = ""
+    }
+
+    return (
+        <section class="board">
+            <header>
+                <h1>Sprint board</h1>
+                <Pill text="${left.size} open" />
+                <Pill text="${left.sumOf { it.points }} pts left" tone="big" />
+            </header>
+
+            <div class="toolbar">
+                <span>Sort:</span>
+                {listOf("added" to "Added", "points" to "Points", "title" to "Title").map { (by, label) ->
+                    <button key={by} class={if (sortBy == by) "on" else ""} onClick={{ sortBy = by }}>{label}</button>
+                }}
+                <label>
+                    <input type="checkbox" checked={hideDone} onChange={{ hideDone = !hideDone }} />
+                    {" "}Hide done
+                </label>
+            </div>
+
+            <ul class="tasks">
+                {shown.map { task ->
+                    <li key={task.id} class={if (task.done) "card done" else "card"}>
+                        <div class="row">
+                            <input type="checkbox" checked={task.done} aria-label="Done" onChange={{ change(task.id) { it.copy(done = !it.done) } }} />
+                            <button class="title" onClick={{ open = if (task.id in open) open - task.id else open + task.id }}>
+                                {if (task.id in open) "▾ " else "▸ "}{task.title}
+                            </button>
+                            <Pill text={if (task.points == 1) "1 pt" else "${task.points} pts"} tone={if (task.points >= 5) "big" else "plain"} />
+                            <button class="avatar-button" title="Reassign" onClick={{ change(task.id) { it.copy(owner = it.owner % team.size + 1) } }}>
+                                <Avatar person={team.firstOrNull { it.id == task.owner }} />
+                            </button>
+                            <button class="remove" title="Remove" onClick={{ tasks = tasks.filter { it.id != task.id } }}>×</button>
+                        </div>
+                        {if (task.steps.isNotEmpty()) <Checklist task={task} ticks={ticks} onTick={{ step -> ticks = if (step in ticks) ticks - step else ticks + step }} /> else null}
+                        {if (task.id in open) (
+                            <div class="details">
+                                <p>{task.notes.ifEmpty { "No notes." }}</p>
+                                <p class="owner">Owner: {team.firstOrNull { it.id == task.owner }?.name ?: "Nobody"} (click the initials to reassign)</p>
+                            </div>
+                        ) else null}
+                    </li>
+                }}
+            </ul>
+
+            {if (shown.isEmpty()) <p class="empty">{if (hideDone) "Everything is done." else "No tasks yet."}</p> else null}
+
+            <form class="add" onSubmit={{ add() }}>
+                <input placeholder="New task" aria-label="New task" value={draft} onInput={{ e -> draft = e.target.value }} />
+                <button disabled={draft.isBlank()}>Add</button>
+            </form>
+        </section>
+    )
+}
+
+fun Checklist(task: Task, ticks: Set<String>, onTick: (String) -> Unit): LynNode {
+    val done = task.steps.indices.count { "${task.id}:$it" in ticks }
+
+    return (
+        <div class="checklist">
+            <span class={if (done == task.steps.size) "progress all" else "progress"}>{done}/{task.steps.size}</span>
+            {task.steps.mapIndexed { i, step ->
+                <label key={i} class={if ("${task.id}:$i" in ticks) "ticked" else ""}>
+                    <input type="checkbox" checked={"${task.id}:$i" in ticks} onChange={{ onTick("${task.id}:$i") }} />
+                    {step}
+                </label>
+            }}
+        </div>
+    )
+}

@@ -1,0 +1,20 @@
+fun Layout(children: LynNode): LynNode {
+    var dark by state(false)
+    var cart by context("cart", mapOf<String, Int>())
+    Page.title("Tea shop")
+    Page.head("<link rel=\"stylesheet\" href=\"/site.css\">")
+
+    return (
+        <div class={if (dark) "site dark" else "site"}>
+            <nav>
+                <a href="/">Home</a>
+                <a href="/products">Products</a>
+                <a href="/about">About</a>
+                <span class="spacer"></span>
+                <span class="cart">Cart: {cart.values.sum()}</span>
+                <button onClick={{ dark = !dark }}>{if (dark) "Light" else "Dark"}</button>
+            </nav>
+            <main>{children}</main>
+        </div>
+    )
+}

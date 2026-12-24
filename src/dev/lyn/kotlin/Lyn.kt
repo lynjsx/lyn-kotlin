@@ -28,10 +28,10 @@ annotation class Page(val path: String) {
         fun head(html: String) { P.head(html) }
         fun status(code: Int) { P.status(code) }
         fun header(name: String, value: String) { P.header(name, value) }
-        /** Sends the visitor to another page of this site. */
-        fun redirect(path: String, status: Int = 302) { P.redirect(path, status) }
+        /** Sends the visitor to another page of this site: `if (moved) return Page.redirect("/new")`. */
+        fun redirect(path: String, status: Int = 302): LynNode { P.redirect(path, status); return LynNode("") }
         /** Sends the visitor to another site, on purpose. */
-        fun redirectExternal(url: String, status: Int = 302) { P.redirectExternal(url, status) }
+        fun redirectExternal(url: String, status: Int = 302): LynNode { P.redirectExternal(url, status); return LynNode("") }
         fun path(): String = P.path()
         fun query(name: String, default: String = ""): String = P.query(name) ?: default
         fun param(name: String): String? = P.param(name)

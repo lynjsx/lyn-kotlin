@@ -1,0 +1,26 @@
+package board
+
+/** Somebody who can own a task. */
+data class Person(val id: Int, val name: String) {
+    @Shared
+    val initials: String get() = name.split(" ").map { it.take(1) }.joinToString("")
+}
+
+data class Task(
+    val id: Int,
+    val title: String,
+    val points: Int,
+    val owner: Int,
+    val done: Boolean = false,
+    val notes: String = "",
+    val steps: List<String> = emptyList(),
+)
+
+val team = listOf(Person(1, "Ada Lovelace"), Person(2, "Grace Hopper"), Person(3, "Alan Turing"), Person(4, "Katherine Johnson"))
+
+val sprint = listOf(
+    Task(1, "Sign-up form", 3, 1, notes = "Email and password; send the welcome mail.", steps = listOf("Markup", "Validation", "Welcome mail")),
+    Task(2, "Invoice export", 8, 2, notes = "CSV first; PDF can wait.", steps = listOf("Query", "CSV writer", "Download button", "Tests")),
+    Task(3, "Fix the date picker", 1, 3, done = true, notes = "It opened on the wrong month in January."),
+    Task(4, "Dark mode", 5, 4, notes = "Follow the system setting.", steps = listOf("Colors", "Toggle")),
+)

@@ -232,7 +232,7 @@ __lyn.extend('kotlin', ({ global, lyn, php, modules }) => {
   const takeWhile = (list, f) => { const i = list.findIndex((x) => !f(x)); return i < 0 ? list.slice() : list.slice(0, i); };
   const dropWhile = (list, f) => { const i = list.findIndex((x) => !f(x)); return i < 0 ? [] : list.slice(i); };
   const zip = (a, b, f) => { const out = []; for (let i = 0; i < a.length && i < b.length; i++) out.push(f ? f(a[i], b[i]) : { first: a[i], second: b[i] }); return out; };
-  const chunked = (list, n) => { const out = []; for (let i = 0; i < list.length; i += n) out.push(list.slice(i, i + n)); return out; };
+  const chunked = (list, n) => { if (n < 1) throw error('size ' + n + ' must be greater than zero.', 'IllegalArgumentException'); const out = []; for (let i = 0; i < list.length; i += n) out.push(list.slice(i, i + n)); return out; };
   const windowed = (list, n, by_, partial) => { const out = []; const s = by_ || 1; for (let i = 0; i < list.length && (partial || i + n <= list.length); i += s) out.push(list.slice(i, i + n)); return out; };
   const minus = (list, x) => { const i = index(list, x); return i < 0 ? list.slice() : list.slice(0, i).concat(list.slice(i + 1)); };
   function join(list, sep, before, after, limit, more, f) {

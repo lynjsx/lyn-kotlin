@@ -1,0 +1,4 @@
+import board.sprint
+import board.team
+
+fun Index(): LynNode = <Board initial={sprint} team={team} />

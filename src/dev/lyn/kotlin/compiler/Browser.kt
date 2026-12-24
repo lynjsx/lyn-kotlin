@@ -57,12 +57,26 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
                 }
             }
         }
-        for (c in components) c.transformChildren(inOrder, null)
+        for (c in components) { homes.getValue(c.symbol).let { c.body?.accept(Drawing(it.unit, it.code), null) }; c.transformChildren(inOrder, null) }
         val plans = components.map { Island(it) }
         for (p in plans) p.plan()
         if (job.errors.isNotEmpty()) return
         for (e in edits) e()
         for (p in plans) p.fn.patchDeclarationParents(p.fn.parent)
+    }
+
+    /** What only a browser can do, asked for while the server draws: handlers and functions for them are passed over. */
+    private inner class Drawing(val u: Unit1, val g: Generated) : org.jetbrains.kotlin.ir.visitors.IrVisitorVoid() {
+        override fun visitElement(element: IrElement) = element.acceptChildren(this, null)
+        override fun visitSimpleFunction(declaration: IrSimpleFunction) { if (declaration.name.isSpecial) super.visitSimpleFunction(declaration) }
+        override fun visitFunctionExpression(expression: IrFunctionExpression) { if (Types.kind(expression.function.returnType) != 'U') super.visitFunctionExpression(expression) }
+        override fun visitCall(expression: IrCall) {
+            val name = fq(expression.symbol.owner)
+            if (name == Emit.H + "on" || name == Emit.H + "does") return
+            if (name.startsWith("dev.lyn.kotlin.Browser.")) error(u, g, expression, "Browser.${expression.symbol.owner.name.asString()}() belongs in a handler: the server draws this, and has no browser")
+            if (name == "dev.lyn.kotlin.lynNode") for (a in expression.arguments) (strip(a) as? IrFunctionExpression)?.function?.body?.accept(this, null)
+            super.visitCall(expression)
+        }
     }
 
     /** Tells the server which properties of a data class have no default: a class file doesn't say. */

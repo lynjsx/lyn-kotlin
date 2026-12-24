@@ -1,0 +1,1 @@
+fun Pill(text: String, tone: String = "plain"): LynNode = <span class="pill $tone">{text}</span>

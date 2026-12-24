@@ -1,0 +1,17 @@
+package shop
+
+data class Product(val sku: String, val name: String, val price: Int, val about: String)
+
+val catalog = listOf(
+    Product("green-tea", "Green tea", 450, "Sencha from Shizuoka."),
+    Product("black-tea", "Black tea", 390, "Assam, strong and malty."),
+    Product("mug", "Mug", 1200, "Stoneware, 350 ml."),
+    Product("teapot", "Teapot", 3400, "Cast iron, 0.8 l."),
+)
+
+/** 1234567 cents as $12,345.67. The browser runs it too, so that a price can follow the quantity. */
+@Shared
+fun money(cents: Int): String {
+    val whole = (cents / 100).toString().reversed().chunked(3).joinToString(",").reversed()
+    return "\$$whole.${(cents % 100).toString().padStart(2, '0')}"
+}

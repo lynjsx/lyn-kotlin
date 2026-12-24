@@ -1,0 +1,5 @@
+fun Layout(children: LynNode): LynNode {
+    Page.title("Sprint board")
+    Page.head("<link rel=\"stylesheet\" href=\"/board.css\">")
+    return (<main>{children}</main>)
+}

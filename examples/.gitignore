@@ -1,0 +1,6 @@
+.env
+**/.lyn-cache/
+**/.lyn-queue/
+**/storage/
+**/dist/
+*.sqlite*

@@ -1,0 +1,10 @@
+fun NotFound(path: String): LynNode {
+    Page.title("Not found")
+
+    return (
+        <section>
+            <h1>Nothing here</h1>
+            <p>There is no page at {path}. <a href="/">Go home</a></p>
+        </section>
+    )
+}

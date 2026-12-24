@@ -673,13 +673,40 @@ class Front(text: String, file: String, private val defaultPackage: String) {
         val v = lex.skip(eq + 1)
         return when (s.getOrNull(v)) {
             '"', '\'' -> {
-                val c = s.indexOf(s[v], v + 1)
-                if (c < 0) src.fail(v, "The text of $name has no closing ${s[v]}")
+                var c = v + 1
+                while (c < s.length && s[c] != s[v]) c = if (s.startsWith("\${", c)) lex.closing(c + 1) + 1 else c + 1
+                if (c >= s.length) src.fail(v, "The text of $name has no closing ${s[v]}")
+                BRACED.find(s.substring(v + 1, c))?.let {
+                    src.fail(v + 1 + it.range.first, "In quotes ${it.value} is only text. Write \$${it.value.trim('{', '}')} as in any string of Kotlin, or $name={...}")
+                }
                 Written(name, at, v + 1, c, 's')
             }
             '{' -> Written(name, at, v + 1, -1, 'e')
             else -> src.fail(v, "The value of $name is text in quotes or Kotlin in braces: $name=\"...\" or $name={...}")
         }
+    }
+
+    /** An attribute's value in quotes: text as in HTML, with $name and ${...} as in the strings of Kotlin. */
+    private fun quoted(from: Int, to: Int) {
+        val marks = (from until to).filter { s[it] == '$' && it + 1 < to && (s[it + 1] == '{' || s[it + 1].isLetter() || s[it + 1] == '_') }
+        if (marks.isEmpty()) { out.add(quote(decode(s.substring(from, to))), from); out.lines(from, to); return }
+        out.add("(\"\"", from)
+        var i = from
+        for (m in marks) {
+            if (m < i) continue // one inside the braces of another
+            out.add(" + ${quote(decode(s.substring(i, m)))} + ", i)
+            out.lines(i, m)
+            out.add("\"\${", m)
+            if (s[m + 1] == '{') i = lex.next(code(m + 2) { n, _ -> n.op("}") }).end
+            else {
+                i = m + 1
+                while (i < to && (s[i].isLetterOrDigit() || s[i] == '_')) i++
+                out.copy(m + 1, i)
+            }
+            out.add("}\"", i)
+        }
+        out.add(" + ${quote(decode(s.substring(i, to)))})", i)
+        out.lines(i, to)
     }
 
     /** The code of an attribute value in braces, up to the } that ends it; writes it. */
@@ -774,7 +801,7 @@ class Front(text: String, file: String, private val defaultPackage: String) {
                 n.lowercase().startsWith("on") && a.kind != 'e' -> src.fail(a.pos, "Handlers are Kotlin in Lyn: ${"on" + n.substring(2).replaceFirstChar { it.uppercaseChar() }}={{ ... }}, not JavaScript in quotes")
                 n.lowercase().startsWith("on") -> src.fail(a.pos, "An event's name has a capital letter behind on: ${"on" + n.substring(2).replaceFirstChar { it.uppercaseChar() }}")
                 a.kind == 'b' -> { out.add("__h.attr(${quote(n)}, true); ", a.pos); i = a.to }
-                a.kind == 's' -> { out.add("__h.attr(${quote(n)}, ${quote(decode(s.substring(a.from, a.to)))}); ", a.pos); out.lines(a.pos, a.to + 1); i = a.to + 1 }
+                a.kind == 's' -> { out.add("__h.attr(${quote(n)}, ", a.pos); out.lines(a.pos, a.from); quoted(a.from, a.to); out.add("); ", a.to); i = a.to + 1 }
                 else -> {
                     out.lines(a.pos, a.from)
                     out.add(if (n == "html") "__h.html(" else if (n == "key") "__h.key(" else "__h.attr(${quote(n)}, ", a.pos)
@@ -860,7 +887,7 @@ class Front(text: String, file: String, private val defaultPackage: String) {
             out.add("` = ", a.pos)
             when (a.kind) {
                 'b' -> { out.add("true", a.pos); i = a.to }
-                's' -> { out.add(quote(decode(s.substring(a.from, a.to))), a.from); out.lines(a.pos, a.to + 1); i = a.to + 1 }
+                's' -> { out.lines(a.pos, a.from); quoted(a.from, a.to); i = a.to + 1 }
                 else -> {
                     out.lines(a.pos, a.from)
                     val first = lex.next(a.from)
@@ -966,6 +993,7 @@ class Front(text: String, file: String, private val defaultPackage: String) {
         private val EVENTS = mapOf("onDoubleClick" to "dblclick", "onMount" to "mount")
         private val CONSTANTS = mapOf("Admin.TABLE" to "table", "Admin.STATS" to "stats", "Admin.FORM" to "form", "Admin.ACTION" to "action", "Admin.LOG" to "log", "Admin.DETAIL" to "detail",
             "Admin.CHART" to "chart", "Admin.IMPORT" to "import", "Admin.CUSTOM" to "custom")
+        val BRACED = Regex("(?<!\\$)\\{[A-Za-z_][A-Za-z0-9_.]*}")
         val VOID = setOf("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr")
         private val ENTITIES = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to "\u00a0", "copy" to "©", "reg" to "®", "trade" to "™", "hellip" to "…", "mdash" to "—",
             "ndash" to "–", "lsquo" to "‘", "rsquo" to "’", "ldquo" to "“", "rdquo" to "”", "laquo" to "«", "raquo" to "»", "times" to "×", "middot" to "·", "bull" to "•", "larr" to "←", "rarr" to "→",

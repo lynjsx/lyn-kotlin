@@ -1,0 +1,26 @@
+import shop.catalog
+import shop.money
+
+fun ProductPage(sku: String): LynNode {
+    if (sku == "tea") return Page.redirect("/products/green-tea")
+    val product = catalog.firstOrNull { it.sku == sku } ?: fail(404, "No such product")
+    var quantity by state(1)
+    var cart by context("cart", mapOf<String, Int>())
+    Page.title(product.name)
+
+    return (
+        <article>
+            <h1>{product.name}</h1>
+            <p>{product.about}</p>
+            <p>
+                <button onClick={{ if (quantity > 1) quantity-- }}>-</button>
+                {" "}<b>{quantity}</b>{" "}
+                <button onClick={{ quantity++ }}>+</button>
+                {" "}{money(product.price)} each{if (quantity > 1) ", " + money(product.price * quantity) + " together" else ""}
+                {" "}<button class="add" onClick={{ cart = cart + (sku to (cart[sku] ?: 0) + quantity) }}>Add to cart</button>
+            </p>
+            {if (sku in cart) <p class="in-cart">{cart[sku]} in your cart</p> else null}
+            <p><a href="/products">Back to products</a></p>
+        </article>
+    )
+}

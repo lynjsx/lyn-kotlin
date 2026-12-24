@@ -754,6 +754,8 @@ class Emit(private val script: Script) {
             scope(e, f, name, args, env)?.let { return it }
             if (t != null) {
                 if (env.handler && first != null && plain(f) in Table.CHANGES && Table.both["$k.${plain(f)}"] == null && k !in "LM") no(e, serverOnly(f))
+                // An argument that the line of the table doesn't speak of would be passed over
+                for (i in 1 until a.size) if (a[i] != null && !Regex("#[a-z]?$i(?![0-9])").containsMatchIn(t)) no(a[i]!!, "In the browser ${plain(f)}() has no `${f.parameters[i].name}`")
                 val waiting = e.arguments.any { x -> val l = strip(x); l is IrFunctionExpression && l.function.symbol in script.asyncs }
                 if (waiting) return waitingFor(e, f, args.map { v -> v ?: "undefined" }, env)
                 return fill(t, args.map { v -> v ?: "undefined" }, f.parameters.mapIndexed { i, q -> a[i]?.type ?: q.type }, e, env)

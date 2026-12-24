@@ -224,7 +224,7 @@ fun P(): LynNode {
             <input id="field" /><b>{said}</b>
         </main>
     )
-}`, 'ui/pages/two.lynk': 'fun Two(): LynNode = <main><h1>Two</h1></main>' }));
+}`, 'ui/pages/two.lynk': 'fun Two(): LynNode = <h1>Two</h1>', 'ui/pages/layout.lynk': 'fun Layout(children: LynNode): LynNode = <div>{children}</div>' }));
   const p = await open(s, '/');
   await p.click('#save'); same(p.text('b'), 'v0', 'Browser.save and load');
   await p.click('#forget'); same(p.text('b'), 'none', 'Browser.forget');
@@ -249,7 +249,8 @@ const bad = {
   'a function of the server in a handler': ['fun price() = 5\nfun P(): LynNode {\n  var n by state(0)\n  return (<p onClick={{ n = price() }}>{n}</p>)\n}', '4:29', /price\(\) is a function of the server.*@Rpc.*@Shared/],
   'a library function that the browser lacks': ['fun P(): LynNode {\n  var n by state("a")\n  return (<p>{n.hashCode()}</p>)\n}', '3:17', /hashCode/],
   'a class of Java in a handler': ['fun P(): LynNode {\n  var n by state("a")\n  return (<p onClick={{ n = java.io.File("x").name }}>{n}</p>)\n}', '3:37', /server|File/],
-  'the browser while drawing': ['fun P(): LynNode {\n  var n by state("")\n  return (<p>{n + Browser.load("k")}</p>)\n}', '3:19', /handler/],
+  'braces in quotes': ['fun P(tone: String): LynNode = <p class="pill {tone}">x</p>', '1:47', /Write \$tone/],
+  'the browser while drawing': ['fun P(): LynNode {\n  var n by state("")\n  return (<p onClick={{ n = "x" }}>{n + Browser.load("k")}</p>)\n}', '3:49', /handler/],
   'an rpc in markup that follows state': ['@Rpc @Public fun now(x: Int) = "1"\nfun P(): LynNode {\n  var n by state(0)\n  return (<p>{now(n)}</p>)\n}', '4:15', /now\(\) asks the server.*handler/],
   'a sum that follows state': ['fun P(): LynNode {\n  var l by state(listOf(1))\n  var t = 0\n  for (x in l) t += x\n  return (<p onClick={{ l = l + 1 }}>{t}</p>)\n}', '4:16', /`t` is changed while the page is drawn/],
   'a tag that is not closed': ['fun P(): LynNode = (\n  <div>\n    <b>x</div>\n)', '3:9', /<\/div> closes nothing here.*<\/b>/],
