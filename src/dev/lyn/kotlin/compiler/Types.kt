@@ -85,6 +85,14 @@ object Types {
     /** Whether values of the type have something of a kind in them. */
     fun has(t: IrType, k: Char, depth: Int = 0): Boolean = kind(t) == k || (depth < 5 && ((t as? IrSimpleType)?.arguments ?: emptyList()).any { a -> a.typeOrNull?.let { has(it, k, depth + 1) } == true })
 
+    /** Whether the page can have values of the type, so that the browser reads them. */
+    fun carried(t: IrType, depth: Int = 0): Boolean {
+        val k = kind(t)
+        if (k == 'F' || k == 'X') return false
+        if (k == '?') return name(t) == "kotlin.Any" || name(t) == "kotlin.Comparable"
+        return depth > 4 || ((t as? IrSimpleType)?.arguments ?: emptyList()).all { a -> a.typeOrNull?.let { carried(it, depth + 1) } != false }
+    }
+
     /** The name that the JVM has for a class: a.b.Outer$Inner. */
     fun jvm(c: IrClass): String { val p = c.parentClassOrNull; return if (p != null) jvm(p) + "$" + c.name.asString() else c.fqNameWhenAvailable?.asString() ?: c.name.asString() }
 

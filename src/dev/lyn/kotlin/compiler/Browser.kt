@@ -164,7 +164,7 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
         }
 
         /** The name of state that a handler's variable stands for. */
-        protected fun shadow(v: IrValueDeclaration): String? {
+        override fun shadow(v: IrValueDeclaration): String? {
             val g = (v as? IrVariable)?.takeIf { it.isVar }?.initializer as? IrGetValue ?: return null
             return facts.signals[g.symbol]?.takeIf { it.name == v.name.asString() }?.let { "s." + it.name }
         }
@@ -244,6 +244,7 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
     // Drawn by the browser
 
     private inner class Drawn(fn: IrSimpleFunction, script: Script) : Part(fn, script) {
+        override fun note(x: Unsupported) = false
         private val failed = HashMap<IrValueSymbol, Unsupported>()
         private val defined = StringBuilder()
 
@@ -390,6 +391,8 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
             f.acceptVoidAll { if (it is IrCall && (it.symbol.owner.hasAnnotation(RPC) || it.symbol in facts.local && asks(it.symbol.owner, seen))) a = true }
             return a
         }
+
+        override fun note(x: Unsupported): Boolean { error(home.unit, home.code, x.at, x.message); return true }
 
         fun plan() {
             val body = fn.body as? IrBlockBody ?: return
@@ -738,6 +741,7 @@ class Browser(val job: Job, val module: IrModuleFragment, val context: IrPluginC
                 val key: String
                 val value: () -> IrExpression
                 if (Types.kind(e.type) == 'F') return "null"
+                if (!Types.carried(e.type)) return null
                 if (x is IrGetValue) {
                     val a = aliases[x.symbol]
                     key = keys.getOrPut(x.symbol) { key(x.symbol.owner.name.asString()) }

@@ -105,6 +105,10 @@ interface Component {
     /** A function in the component, or an app's function that is shared: its name and what goes in front of its arguments. */
     fun function(f: IrSimpleFunction, at: IrElement, env: Env): Pair<String, String>?
     fun guard(cond: IrExpression, yes: Boolean, env: Env): IrExpression?
+    /** Notes a problem so that the next one is found too; false: it is for the caller. */
+    fun note(x: Unsupported): Boolean
+    /** The state that a handler's variable stands for: s.name. */
+    fun shadow(v: IrValueDeclaration): String?
 }
 
 /** Kotlin's tree as JavaScript with the same results. What it doesn't know is an error, never a guess. */
@@ -183,6 +187,7 @@ class Emit(private val script: Script) {
             is IrFunctionReference -> reference(e, env)
             is IrRichFunctionReference -> lambda(e.invokeFunction, env)
             is IrPropertyReference -> property(e.symbol.owner, "x", e, env).let { "(x) => $it" }
+            is IrRichPropertyReference -> lambda(e.getterFunction, env)
             is IrGetEnumValue -> js(e.symbol.owner.name.asString())
             is IrGetObjectValue -> if (Types.kind(e.type) == 'U') "undefined" else no(e, "${e.symbol.owner.name.asString()} is the server's: the browser can't use it")
             is IrVararg -> vararg(e, env)
@@ -199,9 +204,10 @@ class Emit(private val script: Script) {
 
     /** Whether it is worth asking the server for: constants and code that builds functions or markup are written out. */
     private fun plainly(e: IrExpression): Boolean = when (e) {
-        is IrConst, is IrFunctionExpression, is IrFunctionReference, is IrPropertyReference, is IrRichFunctionReference, is IrGetEnumValue, is IrGetObjectValue, is IrThrow, is IrVararg, is IrReturn, is IrSetValue -> false
+        is IrConst, is IrFunctionExpression, is IrFunctionReference, is IrPropertyReference, is IrRichPropertyReference, is IrRichFunctionReference, is IrGetEnumValue, is IrGetObjectValue, is IrThrow, is IrVararg, is IrReturn, is IrSetValue -> false
         is IrStringConcatenation -> e.arguments.any { it !is IrConst }
-        is IrCall -> markup(e) == null && !(fq(e.symbol.owner) == "kotlin.collections.emptyList") && !(e.origin == IrStatementOrigin.UMINUS && e.arguments[0] is IrConst)
+        is IrConstructorCall -> !Types.name(e.type).let { it.startsWith("java.util.") || it.startsWith("kotlin.collections.") }
+        is IrCall -> markup(e) == null && !(e.symbol.owner.fileOrNull == null && plain(e.symbol.owner).let { it.startsWith("mutable") || it.startsWith("toMutable") || it == "arrayListOf" || it == "linkedMapOf" }) && !(fq(e.symbol.owner) == "kotlin.collections.emptyList") && !(e.origin == IrStatementOrigin.UMINUS && e.arguments[0] is IrConst)
         is IrTypeOperatorCall -> plainly(e.argument)
         is IrBlock -> strip(e)?.let { it !== e && plainly(it) } ?: false || (strip(e) === e && !built(e))
         is IrWhen -> !built(e)
@@ -297,7 +303,7 @@ class Emit(private val script: Script) {
                 "__kt.put($v, (x) => ${js(c.name.asString() + "(")}" + ps.withIndex().joinToString("") { (i, p) -> " + ${js((if (i > 0) ", " else "") + p.name.asString() + "=")} + ${string("x." + p.name.asString(), p.getter!!.returnType, at, env)}" } + " + \")\")"
             }
             'U' -> "\"kotlin.Unit\""
-            else -> no(at, "The text of a ${Types.show(t)} isn't the same in the browser: use one of its properties")
+            else -> no(at, if (Types.name(t) == "kotlin.Any" || Types.name(t) == "kotlin.Comparable") "What this shows can be of more than one type: write it as text (\"\$x\") where it is made" else "The text of a ${Types.show(t)} isn't the same in the browser: use one of its properties")
         }
     }
 
@@ -328,10 +334,10 @@ class Emit(private val script: Script) {
     fun always(c: IrExpression) = c is IrConst && c.value == true
 
     /** A block as an expression: what the compiler named itself goes into variables of the function, the rest gets a function of its own. */
-    private fun block(e: IrBlock, env: Env): String {
+    private fun block(e: IrBlock, env: Env, write: (IrExpression, Env) -> String = ::ex): String {
         val s = e.statements
         if (s.isEmpty()) return "undefined"
-        if (s.size == 1 && s[0] is IrExpression) return ex(s[0] as IrExpression, env)
+        if (s.size == 1 && s[0] is IrExpression) return write(s[0] as IrExpression, env)
         val value = s.last() as? IrExpression
         if (value == null || s.dropLast(1).any { it is IrVariable && it.origin != IrDeclarationOrigin.IR_TEMPORARY_VARIABLE || it !is IrExpression && it !is IrVariable || it is IrLoop || it is IrTry || it is IrReturn } || value is IrLoop) return closure(e, env)
         if (jumps(e)) no(e, "`return` can't be in the middle of an expression in the browser part: put it on a line of its own")
@@ -347,14 +353,14 @@ class Emit(private val script: Script) {
                 parts.add("$n = $v")
             } else ex(x as IrExpression, env).let { if (it != "undefined") parts.add(it) }
         }
-        val v = ex(value, env)
+        val v = write(value, env)
         return if (parts.isEmpty()) v else "(" + parts.joinToString(", ") + ", " + v + ")"
     }
 
     /** A name for something of the server's in the middle of code that both have: it stays there. */
     private fun static(x: IrVariable, env: Env): Boolean {
         val caps = env.captures ?: return false
-        if (env.handler || x.isVar || x.initializer == null || env.whole.moves(x.initializer!!, env.names) || Types.kind(x.type) == 'F' || built(x.initializer!!)) return false
+        if (env.handler || x.isVar || Types.name(x.type).let { "Mutable" in it || it.startsWith("java.util.") } || x.initializer == null || env.whole.moves(x.initializer!!, env.names) || Types.kind(x.type) == 'F' || built(x.initializer!!)) return false
         caps.alias(x, env.guards)
         return true
     }
@@ -451,7 +457,7 @@ class Emit(private val script: Script) {
                 if (static(s, env)) return ""
                 val init = s.initializer
                 val n = script.name(s.name.asString().let { if (it.startsWith("<")) "x" else it })
-                env.whole.value(s, env)?.let { if (init is IrGetValue && s.isVar) { env.names[s.symbol] = it; return "" } }
+                env.whole.shadow(s)?.let { env.names[s.symbol] = it; return "" }
                 if (init == null) { env.names[s.symbol] = n; return " ${m}let $n;" }
                 if (jumps(init) || init is IrTry || (strip(init) as? IrWhen)?.branches?.any { needsStatements(it.result) && Types.kind(it.result.type) != 'U' } == true) {
                     val code = statement(init, env, Sink.DROP, n)
@@ -594,6 +600,7 @@ class Emit(private val script: Script) {
         val a = e.arguments
         val first = a.firstOrNull()
         markup(e)?.let { fn -> return kids(fn, env, true) }
+        if (name.endsWith("oWhenBranchMatchedException")) return "__kt.fail(\"No branch of when fits\")"
         COMPARE[name]?.let { op ->
             if (Types.kind(a[0]!!.type) == 'J' || Types.kind(a[1]!!.type) == 'J') return "(__kt.lcmp(${ex(a[0]!!, env)}, ${ex(a[1]!!, env)}) $op 0)"
             return "(${ex(a[0]!!, env)} $op ${ex(a[1]!!, env)})"
@@ -614,6 +621,17 @@ class Emit(private val script: Script) {
                 return "__kt.join($list, ${sep.joinToString(", ")}, $fn)"
             }
             "kotlin.text.format" -> no(e, "String.format() isn't in the browser part: format the value on the server, or use padStart() and roundToInt()")
+            "kotlin.comparisons.naturalOrder" -> return comparator(Types.arg(e.type, 0) ?: no(e, "What is compared here isn't known"), e)
+            "kotlin.comparisons.reverseOrder" -> return "((a, b) => (${comparator(Types.arg(e.type, 0) ?: no(e, "What is compared here isn't known"), e)})(b, a))"
+            "kotlin.comparisons.reversed" -> return "__kt.put(${ex(first!!, env)}, (f) => (a, b) => f(b, a))"
+            "kotlin.comparisons.compareBy", "kotlin.comparisons.compareByDescending", "kotlin.comparisons.thenBy", "kotlin.comparisons.thenByDescending" -> {
+                val then = name.contains(".then")
+                val keys = a.drop(if (then) 1 else 0).filterNotNull().flatMap { x -> (x as? IrVararg)?.elements?.map { it as IrExpression } ?: listOf(x) }.map { x ->
+                    val of = (((strip(x) as? IrFunctionExpression)?.function?.body as? IrBlockBody)?.statements?.lastOrNull() as? IrReturn)?.value?.let { strip(it)!!.type } ?: (x.type as? IrSimpleType)?.arguments?.lastOrNull()?.typeOrNull ?: no(x, "What is compared here isn't known")
+                    "__kt.key(${ex(x, env)}, ${comparator(of, x)}${if (name.endsWith("Descending")) ", true" else ""})"
+                }
+                return if (!then && keys.size == 1) keys[0] else "__kt.byAll(" + ((if (then) listOf(ex(first!!, env)) else emptyList()) + keys).joinToString(", ") + ")"
+            }
             "kotlin.lazy" -> no(e, "`by lazy` isn't in the browser part: write the value itself")
         }
         // A property: of a data class, an enum, or one that the app wrote
@@ -665,7 +683,11 @@ class Emit(private val script: Script) {
                 return when (Types.kind(f.returnType)) {
                     'I' -> when (op) { "*" -> "Math.imul($x, $y)"; "/" -> "__kt.idiv($x, $y)"; "%" -> "__kt.irem($x, $y)"; else -> "($x $op $y | 0)" }
                     'J' -> "__kt.ln(${js(op)}, $x, $y)"
-                    'D' -> "(${if (Types.kind(first.type) == 'J') "Number($x)" else x} $op ${if (Types.kind(a[1]!!.type) == 'J') "Number($y)" else y})"
+                    'D' -> {
+                        // NaN is text in the page's JSON, and + would join it
+                        fun of(v: IrExpression, c: String) = if (Types.kind(v.type) == 'J') "Number($c)" else if (op == "+" && Types.kind(v.type) == 'D' && Regex("[A-Za-z_$][A-Za-z0-9_$.]*").matches(c)) "+$c" else c
+                        "(${of(first, x)} $op ${of(a[1]!!, y)})"
+                    }
                     else -> no(e, "Float has other digits in the browser: use Double")
                 }
             }
@@ -701,10 +723,11 @@ class Emit(private val script: Script) {
             }
         }
         // Kotlin's library
-        val lib = f.fileOrNull == null
+        val lib = f.fileOrNull == null || f.isFakeOverride
+        if (n == "compareTo" && k == 'O') return "(${comparator(first!!.type, e)})(${ex(first, env)}, ${ex(a[1]!!, env)})"
         if (lib) {
             val args: List<String?> = a.mapIndexed { i, x -> if (x == null) null else argument(x, e, i, env) }
-            val t = Table.both["F.$name"] ?: (if (first != null) Table.both["$k.${plain(f)}"] else null) ?: (if (env.handler) Table.handler["F.$name"] ?: Table.handler["$k.${plain(f)}"] else null)
+            val t = Table.both["F.$name"] ?: (if (first != null) Table.both["$k.${plain(f)}"] else null) ?: (if (env.handler || own(first, env)) Table.handler["F.$name"] ?: Table.handler["$k.${plain(f)}"] else null)
             scope(e, f, name, args, env)?.let { return it }
             if (t != null) {
                 if (env.handler && first != null && plain(f) in Table.CHANGES && Table.both["$k.${plain(f)}"] == null && k !in "LM") no(e, serverOnly(f))
@@ -717,6 +740,9 @@ class Emit(private val script: Script) {
         }
         no(e, serverOnly(f))
     }
+
+    /** A list that the code made itself, in a `run { ... }`: it may be filled while drawing. */
+    private fun own(e: IrExpression?, env: Env) = (strip(e) as? IrGetValue)?.let { it.symbol.owner is IrVariable && it.symbol in env.names } == true
 
     /** An argument of a library function: a lambda may wait only where that is written as a loop. */
     private fun argument(v: IrExpression, call: IrCall, i: Int, env: Env): String {
@@ -915,7 +941,7 @@ class Emit(private val script: Script) {
             if (!name.startsWith(H)) no(c, "This can't be in markup")
             when (name.removePrefix(H)) {
                 "tag" -> stack.add(Tag((a[1] as IrConst).value as String))
-                "attr" -> stack.last().attrs.add("${js((a[1] as IrConst).value as String)}: ${attribute(a[2]!!, env)}")
+                "attr" -> stack.last().attrs.add("${js((a[1] as IrConst).value as String)}: ${noting(env) { attribute(a[2]!!, env) }}")
                 "key" -> stack.last().attrs.add("\"key\": ${ex(a[1]!!, env)}")
                 "html" -> stack.last().attrs.add("\"html\": ${html(a[1]!!, env)}")
                 "on", "does" -> { val ev = (a[1] as IrConst).value as String; stack.last().attrs.add("\"on${ev.replaceFirstChar { it.uppercaseChar() }}\": ${handler(ev, a[2]!!, env)}") }
@@ -925,7 +951,7 @@ class Emit(private val script: Script) {
                     stack.last().kids.add("__pe.h(${js(t.name)}, ${if (t.attrs.isEmpty()) "null" else "{ " + t.attrs.joinToString(", ") + " }"}${t.kids.joinToString("") { ", $it" }})")
                 }
                 "txt", "source" -> stack.last().kids.add(js((a[1] as IrConst).value as String))
-                "put" -> stack.last().kids.add(shown(a[1]!!, env))
+                "put" -> stack.last().kids.add(noting(env) { shown(a[1]!!, env) })
                 "comp" -> {
                     val render = (strip(a[3]) as IrFunctionExpression).function
                     val body = (render.body as IrBlockBody).statements.last().let { if (it is IrReturn) it.value else it as IrExpression }
@@ -936,6 +962,8 @@ class Emit(private val script: Script) {
         }
         return top.kids
     }
+
+    private fun noting(env: Env, write: () -> String): String = try { write() } catch (x: Unsupported) { if (env.whole.note(x)) "null" else throw x }
 
     /** What {x} shows. */
     fun shown(e: IrExpression, env: Env): String {
@@ -955,12 +983,13 @@ class Emit(private val script: Script) {
                     else -> "${ex(e, env)}.map((x) => ${string("x", i!!, e, env)})"
                 }
             }
-            else -> if (strip(e) is IrConst || Types.name(e.type) == "kotlin.Any" && Types.has(e.type, 'H')) ex(e, env) else if (Types.name(e.type) == "kotlin.Any") mixed(e, env) else string(ex(e, env), e.type, e, env)
+            else -> if (strip(e) is IrConst) ex(e, env) else if (k == '?' && strip(e).let { it is IrWhen || it is IrBlock }) mixed(e, env) else string(ex(e, env), e.type, e, env)
         }
     }
 
     /** {if (x) "text" else <b/>}: Kotlin only knows that it is something, but each part says what it is. */
     private fun mixed(e: IrExpression, env: Env): String {
+        (strip(e) as? IrBlock)?.let { return block(it, env, ::shown) }
         val w = strip(e) as? IrWhen ?: no(e, "What this shows isn't known: write it as text (\"\$x\") or as markup")
         val sb = StringBuilder("(")
         var g = env

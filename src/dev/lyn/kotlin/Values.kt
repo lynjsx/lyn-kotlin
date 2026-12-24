@@ -165,7 +165,7 @@ class KotlinValues : HostValues {
         fun wire(v: Any?, shapes: Map<String, Set<String>>?): Any? = when (v) {
             null, is String, is Boolean, is Int, is Short, is Byte -> v
             is Long -> if (v in -SAFE..SAFE) v else v.toString()
-            is Double -> if (v.isNaN() || v.isInfinite()) linkedMapOf("\$n" to v.toString()) else v
+            is Double -> if (v.isNaN() || v.isInfinite()) v.toString() else v // (JSON has no such numbers; the browser part reads the text as one)
             is Float -> wire(v.toDouble(), shapes)
             is Char -> v.toString()
             is LynNode -> linkedMapOf("\$h" to v.html())

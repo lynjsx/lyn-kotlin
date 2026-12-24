@@ -59,6 +59,7 @@ __lyn.extend('kotlin', ({ global, lyn, php, modules }) => {
   /** A Double as Kotlin writes it: 3.0, 0.1, 1.0E10. */
   function d(v) {
     if (v === null || v === undefined) return 'null';
+    if (typeof v === 'string') return v; // NaN and Infinity, which JSON has as text
     if (Number.isNaN(v)) return 'NaN';
     if (v === Infinity) return 'Infinity';
     if (v === -Infinity) return '-Infinity';
@@ -185,6 +186,9 @@ __lyn.extend('kotlin', ({ global, lyn, php, modules }) => {
   const order = (a, b) => (a === b ? 0 : a === null || a === undefined ? -1 : b === null || b === undefined ? 1 : a < b ? -1 : 1);
   const dcmp = (a, b) => (a === null || b === null ? order(a, b) : a < b ? -1 : a > b ? 1 : Object.is(a, b) ? 0 : Number.isNaN(a) ? (Number.isNaN(b) ? 0 : 1) : Number.isNaN(b) ? -1 : Object.is(a, -0) ? -1 : Object.is(b, -0) ? 1 : 0);
   const by = (names) => (a, b) => names.indexOf(a) - names.indexOf(b);
+  /** compareBy and its like: the first of them that sees a difference decides. */
+  const byAll = (...all) => (a, b) => { for (const f of all) { const c = f(a, b); if (c !== 0) return c; } return 0; };
+  const key = (f, cmp, down) => (a, b) => (down ? cmp(f(b), f(a)) : cmp(f(a), f(b)));
   const sorted = (list, cmp, down) => list.slice().sort(down ? (a, b) => cmp(b, a) : cmp);
   const sortedBy = (list, f, cmp, down) => list.map((x) => [f(x), x]).sort(down ? (a, b) => cmp(b[0], a[0]) : (a, b) => cmp(a[0], b[0])).map((x) => x[1]);
   function best(list, f, cmp, sign) {
@@ -221,7 +225,7 @@ __lyn.extend('kotlin', ({ global, lyn, php, modules }) => {
   const count = (list, f) => (f ? list.filter((x) => f(x)).length : list.length);
   function sumOf(list, f, kind) {
     let n = 0;
-    for (const x of list) n = kind === 'J' ? ln('+', n, f(x)) : kind === 'I' ? (n + f(x)) | 0 : n + f(x);
+    for (const x of list) n = kind === 'J' ? ln('+', n, f(x)) : kind === 'I' ? (n + f(x)) | 0 : n + Number(f(x));
     return n;
   }
   const average = (list) => { let n = 0; for (const x of list) n += Number(x); return list.length ? n / list.length : NaN; };
@@ -341,7 +345,7 @@ __lyn.extend('kotlin', ({ global, lyn, php, modules }) => {
     error, raise, nat, idiv, irem, ln, lcmp, labs, l2i, d2i, d2l, round, roundL, rint, radix, d, show, blank, trimStart, trimEnd, trim: (s) => trimStart(trimEnd(s)),
     starts, ends, has: hasText, indexOf, charAt, sub, before: cut(false, false), after: cut(false, true), beforeLast: cut(true, false), afterLast: cut(true, true),
     replace, split, padStart, padEnd, noPrefix, noSuffix, noSurround, firstChar, scmp, seq, toLongOrNull, toIntOrNull, toInt, toLong, toDoubleOrNull, toDouble, strictBoolean, digit,
-    upChar: (c) => one(c, c.toUpperCase()), lowChar: (c) => one(c, c.toLowerCase()), trimIndent, eq, seteq, meq, index, lastIndex, distinct, order, cmp: order, dcmp, by, sorted, sortedBy, best, sure,
+    upChar: (c) => one(c, c.toUpperCase()), lowChar: (c) => one(c, c.toLowerCase()), trimIndent, eq, seteq, meq, index, lastIndex, distinct, order, cmp: order, dcmp, by, byAll, key, sorted, sortedBy, best, sure,
     maxOf, minOf, max2: (a, b, k) => maxOf([a, b], k), min2: (a, b, k) => minOf([a, b], k), clamp, abs, at, range, down, step, chars, within, first, firstOrNull, last, lastOrNull, single, singleOrNull,
     any, count, sumOf, average, takeWhile, dropWhile, zip, zipNext: (l, f) => zip(l, l.slice(1), f), chunked, windowed, minus, join, fold: foldl, runningFold, reduce, subList, list,
     mapIndexed: (l, f) => l.map((x, i) => f(i, x)), filterIndexed: (l, f) => l.filter((x, i) => f(i, x)), filterNot: (l, f) => l.filter((x) => !f(x)), onEach: (l, f) => { l.forEach((x) => f(x)); return l; },
