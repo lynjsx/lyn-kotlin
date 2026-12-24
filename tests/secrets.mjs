@@ -56,6 +56,11 @@ const CASES = {
   child: ['', `<div>{if (n > 0) <Show text={if (admin) secret else "no"} /> else null}${NEXT}</div>`],
   childIf: ['', `<div>{if (n > 0 && admin) <Show text={secret} /> else null}${NEXT}</div>`],
   childState: ['', `<div>{n}{if (admin) <Show text={secret} n={n} /> else null}${NEXT}</div>`],
+  permission: ['', `<div><b permission="see">{secret}{n}</b>${NEXT}</div>`],
+  permissionIf: ['', `<div>{if (n > 0) <b permission="none|see">{secret}</b> else null}${NEXT}</div>`],
+  permissionChild: ['', `<div><Show permission="see" text={secret} n={n} />${NEXT}</div>`],
+  permissionChildIf: ['', `<div>{if (n > 0) <Show permission="see" text={secret} /> else null}${NEXT}</div>`],
+  permissionVal: [`val see = isAllowed("see")`, `<div>{if (see && n > 0) ${YES} else ${NO}}</div>`],
   childServer: ['', `<div>{if (n > 0) <Mine admin={admin} /> else null}${NEXT}</div>`],
 };
 const SHOWS_ALWAYS = new Set(['object', 'list']);
@@ -72,6 +77,7 @@ fun Case_${name}(): LynNode {
 const only = process.argv.slice(2);
 const names = Object.keys(CASES).filter(n => !only.length || only.includes(n));
 const s = await serve(app('secrets', {
+  'app/AppSetup.kt': 'package app\n\nimport dev.lyn.Permissions\nimport dev.lyn.http.LynApp\nimport dev.lyn.kotlin.Page\n\nfun configure(app: LynApp) { Permissions.resolveUsing { if (Page.query("role") == "admin") listOf("see") else emptyList() } }\n',
   'ui/pages/cases.lynk': `
 data class Person(val name: String, val note: String)
 fun secretFor(admin: Boolean): String? = if (admin) "hush-joined" else null

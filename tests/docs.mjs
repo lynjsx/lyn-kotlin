@@ -211,6 +211,26 @@ await Promise.all([0, 1].map(async () => { for (let f; (f = todo.shift());) awai
 if (!only) {
   same(marked.exec(read('docs/browser-stdlib.md'))[0], `<!-- list -->\n${stdlib()}\n<!-- /list -->`, 'docs/browser-stdlib.md has the compiler\'s list (node tests/docs.mjs --write)');
 
+  // The samples on Lyn Admin's Docs tab, all in one app
+  const plain = h => h.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+  const samples = JSON.parse(read('server/resources/dev/lyn/studio/admin-docs.json')).sections.flatMap(x => [...x.html.matchAll(/<pre>([\s\S]*?)<\/pre>/g)].map(m => plain(m[1])));
+  const files = { 'ui/lib/tasks.lynk': '@Rpc\n@Public\nfun deleteTask(id: Int) {}\n' };
+  const started = (code, n) => {
+    const imports = code.match(/^import .*$/gm) || [];
+    files[`app/Sample${n}.kt`] = `package app\n\nimport dev.lyn.http.LynApp\nimport dev.lyn.kotlin.*\n${imports.join('\n')}${/AdminPanel/.test(code) && !imports.some(i => /AdminPanel/.test(i)) ? '\nimport dev.lyn.admin.AdminPanel' : ''}\n\nfun sample${n}(app: LynApp) {\n${code.replace(/^import .*$/gm, '')}\n}\n`;
+  };
+  samples.forEach((code, n) => {
+    if (code.startsWith('package app')) { files['app/AppSetup.kt'] = code; return; }
+    const [ui, setup] = code.split(/^(?=\/\/ 2\. In app)/m);
+    if (setup) started(setup, n);
+    if (/^(app\.|AdminGroups\.|AdminRegistry\.)/m.test(ui)) started(ui, n);
+    else if (ui.startsWith('return ')) files[`ui/api/sample${n}.lynk`] = `fun sample${n}(): Any {\n${ui}\n}\n`;
+    else if (/^(\/\/.*\n)?</.test(ui)) files[`ui/components/sample${n}.lynk`] = `import ui.lib.*\n\nfun Sample${n}(id: Int, projectId: Int): LynNode = (<main>${ui.replace(/^\/\/.*$/gm, '')}</main>)\n`;
+    else files[`ui/api/sample${n}.lynk`] = ui;
+  });
+  const r = await run(['check', app('admin-docs', files)]);
+  check(samples.length >= 15 && r.code === 0, 'the samples of the Admin docs compile', r.out.slice(0, 1500));
+
   // Links between the guides
   const slug = h => h.toLowerCase().replace(/[`*]/g, '').replace(/[^\w\s-]/g, '').trim().replace(/\s/g, '-');
   for (const f of ['README.md', 'SECURITY.md', 'llms.txt', ...guides]) for (const [, to] of read(f).matchAll(/\]\((?!https?:)([^)\s]+)\)/g)) {

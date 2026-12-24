@@ -751,22 +751,7 @@ class Front(text: String, file: String, private val defaultPackage: String) {
         val kids = ArrayList<JsxNode>()
         val outer = nested
         nested = kids
-        // permission="...": the element is there for those who have it
-        var guard = false
-        run {
-            var i = nameEnd
-            while (true) {
-                i = lex.skip(i)
-                if (i >= s.length || s[i] == '>' || s[i] == '/') break
-                val a = attribute(i, tag)
-                if (a.name == "permission") {
-                    if (a.kind != 's') src.fail(a.pos, "permission is a name in quotes: permission=\"tasks.delete\"")
-                    out.add("if (lynAllowed(${quote(decode(s.substring(a.from, a.to)))})) { ", at)
-                    guard = true
-                }
-                i = when (a.kind) { 'b' -> a.to; 's' -> a.to + 1; else -> lex.next(skipValue(a.from)).end }
-            }
-        }
+        val guard = guard(at, tag, nameEnd)
         out.add("__h.tag(${quote(tag)}); ", at)
         var i = nameEnd
         val seen = HashSet<String>()
@@ -844,6 +829,23 @@ class Front(text: String, file: String, private val defaultPackage: String) {
         return quiet.code(from) { n, _ -> n.op("}") }
     }
 
+    /** permission="...": the element, or the component, is there for those who have it. */
+    private fun guard(at: Int, tag: String, nameEnd: Int): Boolean {
+        var guard = false
+        var i = nameEnd
+        while (true) {
+            i = lex.skip(i)
+            if (i >= s.length || s[i] == '>' || s[i] == '/') return guard
+            val a = attribute(i, tag)
+            if (a.name == "permission") {
+                if (a.kind != 's') src.fail(a.pos, "permission is a name in quotes: permission=\"tasks.delete\"")
+                out.add("if (lynAllowed(${quote(decode(s.substring(a.from, a.to)))})) { ", at)
+                guard = true
+            }
+            i = when (a.kind) { 'b' -> a.to; 's' -> a.to + 1; else -> lex.next(skipValue(a.from)).end }
+        }
+    }
+
     private fun componentTag(at: Int, tag: String, nameEnd: Int, line: Int): Pair<JsxNode, Int> {
         if (tag.contains('.') || tag.contains('-')) src.fail(at, "A component is named without its package: <${tag.substringAfterLast('.').replace("-", "")}>")
         tags.putIfAbsent(tag, at + 1)
@@ -851,6 +853,7 @@ class Front(text: String, file: String, private val defaultPackage: String) {
         val kids = ArrayList<JsxNode>()
         val outer = nested
         nested = kids
+        val guard = guard(at, tag, nameEnd)
         out.add("__h.comp(\"$tag\"", at)
         // key belongs to the list, not to the component
         var i = nameEnd
@@ -881,7 +884,7 @@ class Front(text: String, file: String, private val defaultPackage: String) {
             if (!seen.add(a.name)) src.fail(a.pos, "<$tag> has ${a.name} twice")
             if (a.name.any { it == '-' || it == ':' || it == '.' }) src.fail(a.pos, "${a.name} can't be a parameter of $tag: Kotlin's names have no - in them")
             attrs.add(Attr(a.name, when (a.kind) { 's' -> "string"; 'b' -> "bool"; else -> "expr" }, if (a.kind == 'e') "" else s.substring(a.from, a.to), src.line(a.pos)))
-            if (a.name == "key") { i = when (a.kind) { 'b' -> a.to; 's' -> a.to + 1; else -> lex.next(skipValue(a.from)).end }; continue }
+            if (a.name == "key" || a.name == "permission") { i = when (a.kind) { 'b' -> a.to; 's' -> a.to + 1; else -> lex.next(skipValue(a.from)).end }; continue }
             out.add("`", a.pos)
             out.copy(a.pos, a.pos + a.name.length)
             out.add("` = ", a.pos)
@@ -912,6 +915,7 @@ class Front(text: String, file: String, private val defaultPackage: String) {
             }
         }
         out.add(") }; ", end)
+        if (guard) out.add("}; ", end)
         nested = outer
         return Component(tag, attrs, kids, line) to end
     }
