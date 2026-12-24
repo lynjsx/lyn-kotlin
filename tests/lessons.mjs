@@ -1,0 +1,165 @@
+// What went wrong in other ports of Lyn before: the numbers are those of their list of lessons.
+import fs from 'node:fs';
+import path from 'node:path';
+import { app, serve, open, rpc, ask, run, check, same, done, ROOT } from './lib.mjs';
+
+/** What `lynk check` says about a page's code */
+async function said(name, code, more = {}) {
+  const r = await run(['check', app(name, { 'ui/pages/index.lynk': code, ...more })]);
+  return { ok: r.code === 0, out: r.out };
+}
+const refused = async (name, code, words, what) => { const r = await said(name, code); check(!r.ok && words.test(r.out) && /ui\/pages\/index\.lynk:\d+:\d+/.test(r.out), what, r.out.slice(0, 500)); };
+
+async function guards() {
+  await refused('route-option', '@Route("/api/x", methd = ["POST"])\n@Public\nfun x() = 1\n', /methd/, '329: a misspelled option of a route');
+  await refused('guard-option', '@Route("/api/x")\n@Permission("x", labl = "X")\nfun x() = 1\n', /labl/, '280: a misspelled option of a guard');
+  await refused('unknown', '@Atuh\n@Route("/api/x")\n@Public\nfun x() = 1\n', /Atuh/, '222: an annotation that doesn\'t exist');
+  await refused('inside', '@Page("/")\nfun Index(): LynNode {\n  @Auth\n  fun x() {}\n  return (<b onClick={{ x() }}>x</b>)\n}\n', /@Auth/, '358: a guard inside a function');
+  await refused('handler', '@Page("/")\nfun Index(): LynNode {\n  var n by state(1)\n  return (<b onClick={n++}>x</b>)\n}\n', /onClick/, '218: a handler that is no function');
+  await refused('it', '@Page("/")\nfun Index(): LynNode {\n  var t by state("")\n  return (<input value={t} onInput={{ t = it.target.value }} />)\n}\n', /name the event/, 'an event without a name');
+  const note = await said('note', '/** @Auth is for later. @dan: write to me. */\n// @oauth\n@Route("/api/x")\n@Public\nfun x() = 1\n');
+  check(note.ok, '284, 358: words with @ in a comment are words', note.out);
+  const two = await said('two', '@Page("/a")\nfun One(): LynNode = <b>1</b>\n', { 'ui/pages/two.lynk': '@Page("/a")\nfun Two(): LynNode = <b>2</b>\n' });
+  check(!two.ok && two.out.includes('index.lynk') && two.out.includes('two.lynk'), '184: two pages at one address name both files', two.out);
+}
+
+const PAGE = `
+import dev.lyn.kotlin.*
+
+data class Row1(val id: Long, val name: String)
+
+private val rows = java.util.concurrent.CopyOnWriteArrayList(listOf(Row1(9007199254740992L, "even"), Row1(9007199254740993L, "odd"), Row1(-5, "minus")))
+
+@Rpc
+@Public
+fun drop(id: Long): List<Row1> { if (!rows.removeIf { it.id == id }) fail(404, "gone"); return rows }
+
+@Rpc
+@Public
+fun boom(n: Int): Int {
+    val parts = listOf(1, 2, 3)
+    return parts[n + 7]
+}
+
+@Page("/")
+fun Index(): LynNode {
+    var list by state(rows.toList())
+    var n by state(1)
+    var text by state("")
+    var found by state(listOf("start"))
+    val marks = "a\\u00015\\u0002b"
+    return (
+        <main>
+            <ul>{list.map { <li key={it.id}><u onClick={{ list = drop(it.id) }}>{it.id} {it.name}</u></li> }}</ul>
+            <p id="note">{n /* the number */}{" "}{text // what was typed
+            }</p>
+            <p id="mixed">{n} of {list.size} <input value={text} onInput={{ e -> text = e.target.value }} /></p>
+            <button onClick={{ n++; found = found + (marks + n) }}>more</button>
+            <p id="marks">{found.joinToString("|")}</p>
+            <b id="far">{"ab".repeat(n).length}</b>
+            <i title={"\\"\\u0301<x>\\" $n"}>q</i>
+            <s id="boom" onClick={{ n = boom(n) }}>boom</s>
+        </main>
+    )
+}
+`;
+
+async function browser() {
+  const s = await serve(app('page', { 'ui/pages/index.lynk': PAGE }));
+  const p = await open(s, '/');
+  same(p.all('li u').map(e => e.textContent), ['9007199254740992 even', '9007199254740993 odd', '-5 minus'], '353: whole numbers beyond 2^53 are drawn as they are');
+  await p.click(p.all('li u')[1]);
+  same(p.all('li u').map(e => e.textContent), ['9007199254740992 even', '-5 minus'], '331: the row that was clicked is the one that goes');
+  await p.click(p.all('li u')[1]);
+  same(p.all('li u').length, 1, '362: a negative id is a row like others');
+  p.find('#mixed input').value = 'typed';
+  p.find('#mixed input').dispatchEvent(new p.window.Event('input', { bubbles: true }));
+  await p.idle();
+  const field = p.find('#mixed input');
+  await p.click('button');
+  same([p.text('#note'), p.text('#far'), p.find('#mixed input') === field, field.value], ['2 typed', '4', true, 'typed'], '337, 125: a comment at the end of { }, a field after mixed text');
+  same(p.text('#marks'), 'start|a\u00015\u0002b2', '335: signs that the compiler uses itself');
+  const other = await open(s, '/');
+  same(other.find('i').getAttribute('title'), '"\u0301<x>" 1', '291: a quote with a mark on it');
+  same(p.find('i').getAttribute('title'), '"\u0301<x>" 2', '291: and in the browser');
+  other.close();
+  p.close();
+  const r = await rpc(s, 'boom', [1]);
+  check(r.status === 500 && r.text.includes('ui/pages/index.lynk:16'), '157: an error names the line of the file', r.text);
+  check(await s.logged('ui/pages/index.lynk:16'), '157: in the log too', s.log);
+  await s.stop();
+}
+
+/** 157, 203: every statement that throws names its own line, before, in and behind markup of several lines */
+async function lines() {
+  const body = `@Page("/")
+fun Index(): LynNode {
+    val at = Page.query("at", "0").toInt()
+
+    // the page
+    val a = (if (at == 6) error("stop") else "")
+    return (
+        <main
+            class="x \${(if (at == 9) error("stop") else "")}"
+            title={
+                (if (at == 11) error("stop") else "")
+            }
+        >
+            {listOf(1).map { x ->
+                val y = (if (at == 15) error("stop") else "")
+                <b key={x}>
+                    text {
+                        (if (at == 18) error("stop") else "")}
+                    <Part text={(if (at == 19) error("stop") else "")} />
+                </b>
+            }}
+            {if (at > 0)
+                <i>{(if (at == 23) error("stop") else "")}</i>
+            else null}
+        </main>
+    )
+}
+
+fun Part(text: String): LynNode {
+    val p = if (Page.query("at") == "30") error("stop") else text
+    return (<u>{p}</u>)
+}
+`;
+  const s = await serve(app('lines', { 'ui/pages/index.lynk': body }));
+  same((await ask(s, '/')).status, 200, 'the page');
+  for (const n of [6, 9, 11, 15, 18, 19, 23, 30]) {
+    const r = await ask(s, `/?at=${n}`);
+    // (the server's own words name the innermost place of the file)
+    check(r.status === 500 && r.text.includes(`index.lynk:${n}`), `203: line ${n}`, (r.text.match(/index\.lynk:\d+/g) || []).join(' '));
+  }
+  await s.stop();
+}
+
+/** 346: without a locale files and settings are UTF-8 all the same */
+async function plain() {
+  const env = { LC_ALL: 'C', LANG: 'C' };
+  const files = { 'ui/pages/index.lynk': '@Page("/")\nfun Index(): LynNode {\n  var n by state(1)\n  return (<p>Grüße ☆ {n}{Env.get("WORD")}<b onClick={{ n++ }}>ä</b></p>)\n}\n', '.env': 'WORD=café\n', 'public/grüße.txt': 'hallo' };
+  const s = await serve(app('plain', files), { env });
+  const r = await ask(s, '/');
+  check(r.text.includes('Grüße ☆') && r.text.includes('café'), '346: text without a locale', r.text.slice(0, 600));
+  same((await ask(s, encodeURI('/grüße.txt'))).status, 200, '346: a file\'s name');
+  await s.stop();
+  const bad = await run(['check', app('plain-bad', { 'ui/pages/index.lynk': '@Page("/")\nfun Index(): LynNode {\n  val größe: Int = "ä"\n  return (<p>{größe}</p>)\n}\n' })], { env });
+  check(bad.code === 1 && bad.out.includes('index.lynk:3'), '346: an error', bad.out);
+}
+
+/** 336: a long file takes time by its length, not by its square */
+async function long() {
+  const huge = `@Page("/")\nfun Index(): LynNode {\n    var n by state(1)\n    return (\n        <main>\n${'            <p class="c" title="a">{n + 1} <i>text</i></p>\n'.repeat(3000)}        </main>\n    )\n}\n`;
+  await refused('huge', huge, /Index is too large: Java takes at most 64 KB/, 'a component beyond the JVM\'s limit');
+  const part = i => `fun part${i}(x: Int): Int {\n    val y = x + ${i}\n    // a line\n    return y * 2\n}\n`;
+  const text = `@Page("/")\nfun Index(): LynNode {\n    var n by state(1)\n    return (\n        <main>\n${Array.from({ length: 300 }, (_, i) => `            <p class="c${i}">{n + ${i}} <i>text</i></p>`).join('\n')}\n            <b onClick={{ n++ }}>more</b>\n        </main>\n    )\n}\n${Array.from({ length: 2000 }, (_, i) => part(i)).join('')}`;
+  const since = Date.now();
+  const r = await said('long', text);
+  const ms = Date.now() - since;
+  check(r.ok && ms < 60000, `336: ${text.split('\n').length} lines in ${ms} ms`, r.out.slice(0, 500));
+}
+
+const all = [guards, browser, lines, plain, long];
+await Promise.all([0, 1].map(async () => { for (let f; (f = all.shift());) try { await f(); } catch (e) { check(false, f.name, String(e.stack || e)); } }));
+done('lessons');

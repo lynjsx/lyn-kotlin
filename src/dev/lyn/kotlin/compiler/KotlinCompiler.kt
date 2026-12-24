@@ -195,6 +195,13 @@ class KotlinCompiler : HostCompiler {
     /** An error of Kotlin's compiler at the place in the source, in words that fit what was written there. */
     private fun place(job: Job, message: String, at: CompilerMessageSourceLocation?): CompileError {
         val pair = at?.let { job.units[File(it.path).path] ?: job.units[runCatching { File(it.path).canonicalPath }.getOrDefault("")] ?: job.units.entries.firstOrNull { e -> File(e.key).canonicalPath == File(it.path).canonicalPath }?.value }
+        // The JVM's own limit; the message names a class and a function, and no place
+        Regex("Method too large: ([\\w/]+)Kt\\.(\\w+)").find(message)?.let { m ->
+            val name = m.groupValues[2].substringBefore('$')
+            for ((u, _) in job.units.values) u.functions.firstOrNull { it.name == name }?.let {
+                return CompileError("$name is too large: Java takes at most 64 KB of code in one function. Move parts of it into components of their own", u.source.file, u.source.line(it.bodyPos), 1)
+            }
+        }
         if (pair == null) return CompileError(message, at?.path ?: "", maxOf(1, at?.line ?: 1), maxOf(1, at?.column ?: 1))
         val (u, g) = pair
         val lines = Source(g.code, "")
@@ -228,6 +235,8 @@ object Words {
             val name = Regex("[A-Za-z_][A-Za-z0-9_]*").find(code)?.value
             if (name != null && name in inComponent.states) return "State changes in handlers only, not while the page is drawn: `$name` can be set in onClick={{ ... }}, or in a `fun` of the component that a handler calls"
         }
+        // (`it.target`: the compiler's own libraries have a package `it`, so the name behind the dot is what isn't found)
+        if ("Unresolved reference 'it'" in message || "Unresolved reference" in message && "receiver" !in message && Regex("\\bit\\s*\\??\\.\\s*$").containsMatchIn(u.source.text.substring(maxOf(0, pos - 8), pos))) return "There is no `it` here. The event of a handler gets a name: onInput={{ e -> text = e.target.value }}"
         if ("no value passed for parameter" in message.lowercase() && u.source.text.getOrNull(pos - 1) == '<') return message.replace("parameter", "the parameter") + " <$word>"
         return message
     }

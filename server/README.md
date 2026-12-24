@@ -25,7 +25,7 @@ disagree. Then run `make test`, and write the new tag here.
 | File | What |
 | --- | --- |
 | `compiler/Analyzer`, `JsEmitter`, `FileCompiler`, `JsxAst` | Only the descriptions of a compiled file are left, serializable for a built app |
-| `LynProject` | Compiles with `HostCompiler`; can be written into a built app and read from it; `.lynk`, `.lkot`, `.kt` |
+| `LynProject` | Compiles with `HostCompiler`; two pages or endpoints at one address are an error; can be written into a built app and read from it; `.lynk`, `.lkot`, `.kt` |
 | `runtime/Page` | The title of a page wins over the one of its layout |
 | `runtime/ServerRegistry` | Arguments and answers go through `HostValues` |
 | `runtime/BrowserRuntime` | The runtime comes from `runtime/dist`, with `kotlin.js` |

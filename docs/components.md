@@ -94,7 +94,8 @@ fun Index(): LynNode {
 - State changes in handlers only: in `onClick={{ ... }}` or in a `fun` of the component that a handler calls. Anything
   else is a compile error.
 - `onClick={{ ... }}` has two pairs of braces: one for the attribute, one for the lambda. A handler that wants the event
-  names it: `{{ e -> name = e.target.value }}`.
+  names it: `{{ e -> name = e.target.value }}`. Without a name `it` is still the one of a list around the element:
+  `{items.map { <button onClick={{ remove(it.id) }}>x</button> }}`.
 - A list is replaced, not changed: `added = added + text`.
 - A list's elements need a `key` when they can move, be added or be removed: a field keeps its text and its focus then.
 - A form is not sent by the browser when it has an `onSubmit`.

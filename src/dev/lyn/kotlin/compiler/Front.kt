@@ -499,6 +499,7 @@ class Front(text: String, file: String, private val defaultPackage: String) {
             }
             afterCondition = false
             statement = false
+            if (t.op("@") && prev?.end != t.pos) lex.next(t.end).let { if (it.pos == t.end && it.kind == Kind.ID && (it.text in GUARDS || it.text in ENTRIES)) src.fail(t.pos, "@${it.text} has no effect here: it belongs on a function of the file, outside of others and of classes") }
             if (t.kind == Kind.OP) when (t.text) {
                 "(" -> stack.addLast('(' to (prev != null && (prev.id("if") || prev.id("while") || prev.id("for") || prev.id("when"))))
                 "[" -> stack.addLast('[' to false)
@@ -718,7 +719,7 @@ class Front(text: String, file: String, private val defaultPackage: String) {
     }
 
     /** A handler's lambda, with variables for the state it changes. {@code from} is behind the attribute's {. */
-    private fun handler(from: Int, what: String, label: String): Int {
+    private fun handler(from: Int, what: String, label: String, event: Boolean = false): Int {
         val c = current
         val open = lex.next(from)
         val close = skipValue(open.end)
@@ -731,14 +732,17 @@ class Front(text: String, file: String, private val defaultPackage: String) {
         var body = open.end
         var t = lex.next(body)
         var plain = true
+        var named = false
         while (plain && t.pos < close) {
             when {
-                t.op("->") -> { out.copy(body, t.end); body = t.end; plain = false }
+                t.op("->") -> { out.copy(body, t.end); body = t.end; plain = false; named = true }
                 t.kind == Kind.ID && !t.id("if") && !t.id("when") || t.op(",") || t.op(":") || t.op(".") || t.op("?") || t.op("<") || t.op(">") -> t = lex.next(t.end)
                 t.op("(") -> t = lex.next(lex.closing(t.pos) + 1)
                 else -> plain = false
             }
         }
+        // An event has a name or none: `it` in a list's handler is the list's
+        if (event && !named) out.add(" lynEvent -> ", body)
         if (c != null) out.add(shadows(c, body, close), body)
         val e = code(body) { n, _ -> n.op("}") }
         out.copy(e, e + 1)
@@ -775,7 +779,7 @@ class Front(text: String, file: String, private val defaultPackage: String) {
                     val lambda = lex.next(a.from).op("{") && lex.next(lex.closing(lex.next(a.from).pos) + 1).op("}")
                     if (lambda) {
                         out.add("__h.on(${quote(event)}) ", a.pos)
-                        i = handler(a.from, a.name, n)
+                        i = handler(a.from, a.name, n, event = true)
                         out.add("; ", i)
                     } else {
                         out.add("__h.does(${quote(event)}, ", a.pos)

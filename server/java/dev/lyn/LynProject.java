@@ -873,6 +873,8 @@ public final class LynProject {
                 newPageRoutes.sort(Comparator.comparingInt((PageRoute r) -> routeWeight(r.pattern())).thenComparing(PageRoute::pattern));
                 newEndpoints.sort(Comparator.comparingInt((EndpointRoute r) -> routeWeight(r.pattern())).thenComparing(EndpointRoute::pattern));
 
+                checkOneAddressEach(newPageRoutes, newEndpoints);
+
                 // Atomic swap after full compilation + class loading succeeded
                 for (String fqcn : sourceMapped) LynSourceMap.unregister(fqcn);
                 sourceMapped.clear();
@@ -1042,6 +1044,21 @@ public final class LynProject {
         for (Path p : paths) {
             Path other = first.putIfAbsent(p.resolveSibling(SourceFile.withoutExtension(p.getFileName().toString())), p);
             if (other != null) errors.add(new CompileError(displayPath(other) + " and " + displayPath(p) + " differ only in their extension, and both are read: keep one of them", p.toAbsolutePath().normalize().toString(), 1, 1));
+        }
+        if (!errors.isEmpty()) throw errors.size() == 1 ? errors.get(0) : new LynErrors.CompileErrors(errors);
+    }
+
+    /** Of two pages, or two endpoints with a method in common, at one address only one would ever answer. */
+    private void checkOneAddressEach(List<PageRoute> pages, List<EndpointRoute> endpoints) {
+        List<CompileError> errors = new ArrayList<>();
+        Map<String, String[]> first = new HashMap<>();
+        for (PageRoute r : pages) {
+            String[] other = first.putIfAbsent(r.regex().pattern(), new String[] { r.comp(), r.file() });
+            if (other != null) errors.add(new CompileError(r.comp() + " and " + other[0] + " (" + displayPath(Paths.get(other[1])) + ") are both the page at " + r.pattern() + ": give one of them another address", r.file(), 1, 1));
+        }
+        for (EndpointRoute r : endpoints) for (String m : r.methods()) {
+            String[] other = first.putIfAbsent(m + " " + r.regex().pattern(), new String[] { r.name(), r.file() });
+            if (other != null) errors.add(new CompileError(r.name() + "() and " + other[0] + "() (" + displayPath(Paths.get(other[1])) + ") both answer " + m + " " + r.pattern() + ": give one of them another address or method", r.file(), r.line(), 1));
         }
         if (!errors.isEmpty()) throw errors.size() == 1 ? errors.get(0) : new LynErrors.CompileErrors(errors);
     }
