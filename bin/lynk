@@ -24,5 +24,12 @@ case "$(sed -n 's/^JAVA_VERSION="\([0-9]*\).*/\1/p' "${JAVA_HOME:-/nowhere}/rele
   2[3-9]|[3-9][0-9]) ;;
   *) "$JAVA" $QUIET -version >/dev/null 2>&1 || QUIET= ;;
 esac
+# Without a UTF-8 locale Java on Linux can't open files such as public/grüße.txt
+if [ "$(uname -s)" = Linux ]; then
+  case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+    *[Uu][Tt][Ff]8*|*[Uu][Tt][Ff]-8*) ;;
+    *) if [ -n "${LC_ALL:-}" ]; then LC_ALL=C.UTF-8; export LC_ALL; else LC_CTYPE=C.UTF-8; export LC_CTYPE; fi ;;
+  esac
+fi
 exec "$JAVA" $QUIET ${LYNK_JAVA_OPTS:--Xmx1024m} -XX:+UseSerialGC -XX:TieredStopAtLevel=4 -Dlynk.home="$HOME_DIR" \
   -cp "$HOME_DIR/build/lynk.jar:$KOTLIN/lib/kotlin-stdlib.jar:$KOTLIN/lib/kotlin-compiler.jar${LYNK_CLASSPATH:+:$LYNK_CLASSPATH}" dev.lyn.kotlin.cli.MainKt "$@"
